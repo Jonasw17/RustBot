@@ -28,3 +28,7 @@ storage_monitors.json
 errors.log*
 game_data/
 /build/
+
+# Docker deploy
+state/
+deploy.log

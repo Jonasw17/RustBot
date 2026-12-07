@@ -140,6 +140,32 @@ tests/                      offline tests: python -m unittest discover -s tests
 Runtime data (`users.json`, `devices.json`, ...) is git-ignored. `users.json` holds everyone's
 credentials, so keep it private.
 
+## Deployment (Docker + auto-update from GitHub)
+
+On a Linux server with Docker:
+
+```bash
+git clone <repo url> RustBot && cd RustBot
+cp .env.example .env     # or create .env with DISCORD_TOKEN etc.
+./deploy.sh --force      # build and start the container
+docker logs -f rustbot   # follow the bot's output
+```
+
+The code is baked into the image. Runtime data (`users.json`, `devices.json`, timers, the
+downloaded game data cache, `errors.log`) lives in `./state` on the host, so it survives rebuilds.
+
+To deploy automatically whenever `main` changes, add a cron job (`crontab -e`):
+
+```
+*/5 * * * * /home/discordbot/RustBot/deploy.sh >> /home/discordbot/RustBot/deploy.log 2>&1
+```
+
+`deploy.sh` fetches `origin/main` and does nothing if there are no new commits. Otherwise it
+fast-forwards, rebuilds and restarts the container. Use `DEPLOY_BRANCH=other ./deploy.sh` to track
+another branch. Don't edit files on the server, or the fast-forward will fail; change them on
+GitHub instead. For a voice raid alarm sound, put the file in `state/` and set
+`RAID_ALARM_SOUND=alarm.mp3` in `.env`.
+
 ## Building an .exe
 
 `build.bat` (Windows) or `build.sh` builds `dist/rust-bot(.exe)` from `main.py` with PyInstaller.
