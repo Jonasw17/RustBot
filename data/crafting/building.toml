@@ -1,0 +1,129 @@
+# Doors, walls, windows, locks
+# Edit these values when a Rust update changes them, then run !reloaddata.
+# Keys: aliases, workbench (0-3), craft_time, craft, research, tech_tree, recycle, note
+# Initial values exported from rustlabs data (via rustplusplus).
+
+["Wooden Door"]
+workbench = 0
+craft_time = "7–30 sec"
+craft = { "Wood" = 300 }
+recycle = { "Wood" = 180 }
+
+["Sheet Metal Door"]
+aliases = ["metal door", "sheet door"]
+workbench = 0
+craft_time = "7–30 sec"
+craft = { "Metal Fragments" = 150 }
+research = 10
+recycle = { "Metal Fragments" = 90 }
+
+["Armored Door"]
+aliases = ["armored door"]
+workbench = 3
+craft_time = "30 sec"
+craft = { "High Quality Metal" = 20, "Gears" = 5 }
+research = 500
+tech_tree = 500
+recycle = { "High Quality Metal" = 12, "Gears" = 3 }
+
+["Garage Door"]
+aliases = ["garage"]
+workbench = 2
+craft_time = "15–30 sec"
+craft = { "Metal Fragments" = 300, "Gears" = 2 }
+research = 75
+tech_tree = 90
+recycle = { "Metal Fragments" = 180, "Gears" = 2 }
+
+["Sheet Metal Double Door"]
+workbench = 0
+craft_time = "7–30 sec"
+craft = { "Metal Fragments" = 200 }
+recycle = { "Metal Fragments" = 120 }
+
+["Armored Double Door"]
+workbench = 3
+craft_time = "30 sec"
+craft = { "High Quality Metal" = 25, "Gears" = 5 }
+research = 500
+tech_tree = 500
+recycle = { "High Quality Metal" = 15, "Gears" = 3 }
+
+["Ladder Hatch"]
+aliases = ["ladder hatch"]
+workbench = 2
+craft_time = "15–30 sec"
+craft = { "Wooden Ladder" = 1, "Metal Fragments" = 300, "Gears" = 3 }
+research = 125
+tech_tree = 150
+recycle = { "Metal Fragments" = 180, "Gears" = 2, "Wooden Ladder" = "1 (60%)" }
+
+["High External Stone Wall"]
+workbench = 2
+craft_time = "15–30 sec"
+craft = { "Stones" = 1500 }
+research = 500
+tech_tree = 600
+recycle = { "Stones" = 900 }
+
+["High External Wooden Wall"]
+workbench = 1
+craft_time = "7–30 sec"
+craft = { "Wood" = 1500 }
+research = 125
+tech_tree = 138
+recycle = { "Wood" = 900 }
+
+["High External Stone Gate"]
+workbench = 2
+craft_time = "17–35 sec"
+craft = { "Stones" = 3000, "Gears" = 5 }
+research = 500
+tech_tree = 600
+recycle = { "Stones" = 1800, "Gears" = 3 }
+
+["Metal Window Bars"]
+workbench = 1
+craft_time = "3–15 sec"
+craft = { "Metal Fragments" = 25 }
+research = 75
+tech_tree = 83
+recycle = { "Metal Fragments" = 15 }
+
+["Reinforced Glass Window"]
+workbench = 3
+craft_time = "15 sec"
+craft = { "High Quality Metal" = 4 }
+research = 125
+tech_tree = 125
+recycle = { "High Quality Metal" = 3 }
+
+["Metal horizontal embrasure"]
+workbench = 2
+craft_time = "5–10 sec"
+craft = { "Metal Fragments" = 100 }
+research = 20
+tech_tree = 24
+recycle = { "Metal Fragments" = 60 }
+
+["Tool Cupboard"]
+aliases = ["tc"]
+workbench = 0
+craft_time = "7–30 sec"
+craft = { "Wood" = 1000 }
+research = 10
+recycle = { "Wood" = 600 }
+
+["Code Lock"]
+workbench = 0
+craft_time = "7–30 sec"
+craft = { "Metal Fragments" = 100 }
+research = 10
+recycle = { "Metal Fragments" = 60 }
+
+["Key Lock"]
+workbench = 0
+craft_time = "3–15 sec"
+craft = { "Wood" = 75 }
+research = 10
+recycle = { "Wood" = 45 }

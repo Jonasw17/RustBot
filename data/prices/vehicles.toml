@@ -1,0 +1,34 @@
+# Vehicle vendor prices.
+# Edit when a Rust update changes them, then run !reloaddata.
+# Keys: aliases, price, currency (default Scrap), vendor, note
+# These were hand-entered - verify in-game.
+
+["Rowboat"]
+aliases = ["boat"]
+price = 125
+vendor = "Boat vendor - Fishing Villages"
+
+["RHIB"]
+price = 300
+vendor = "Boat vendor - Fishing Villages"
+
+["Submarine"]
+aliases = ["sub", "solo sub", "duo sub"]
+price = 200
+vendor = "Boat vendor - Fishing Villages"
+note = "Solo and duo submarine may cost different amounts - check in-game"
+
+["Minicopter"]
+aliases = ["mini"]
+price = 750
+vendor = "Air Wolf - Bandit Camp"
+
+["Scrap Transport Helicopter"]
+aliases = ["scrappy", "scrap heli", "transport heli"]
+price = 1250
+vendor = "Air Wolf - Bandit Camp"
+
+["Attack Helicopter"]
+aliases = ["attack heli", "attack"]
+price = 2250
+vendor = "Air Wolf - Bandit Camp"

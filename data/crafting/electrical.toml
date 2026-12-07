@@ -1,0 +1,128 @@
+# Electrical and smart devices
+# Edit these values when a Rust update changes them, then run !reloaddata.
+# Keys: aliases, workbench (0-3), craft_time, craft, research, tech_tree, recycle, note
+# Initial values exported from rustlabs data (via rustplusplus).
+
+["Smart Switch"]
+workbench = 2
+craft_time = "15–30 sec"
+craft = { "High Quality Metal" = 3, "Tech Trash" = 1 }
+research = 20
+tech_tree = 24
+recycle = { "High Quality Metal" = 2, "Tech Trash" = "1 (60%)" }
+
+["Smart Alarm"]
+workbench = 2
+craft_time = "15–30 sec"
+craft = { "High Quality Metal" = 3, "Tech Trash" = 1 }
+research = 75
+tech_tree = 90
+recycle = { "High Quality Metal" = 2, "Tech Trash" = "1 (60%)" }
+
+["Storage Monitor"]
+workbench = 2
+craft_time = "15–30 sec"
+craft = { "High Quality Metal" = 3, "Tech Trash" = 1 }
+research = 75
+tech_tree = 90
+recycle = { "High Quality Metal" = 2, "Tech Trash" = "1 (60%)" }
+
+["RF Broadcaster"]
+workbench = 2
+craft_time = "15–30 sec"
+craft = { "Metal Fragments" = 150 }
+research = 20
+tech_tree = 24
+recycle = { "Metal Fragments" = 90 }
+
+["RF Receiver"]
+workbench = 2
+craft_time = "15–30 sec"
+craft = { "Metal Fragments" = 150 }
+research = 20
+tech_tree = 24
+recycle = { "Metal Fragments" = 90 }
+
+["HBHF Sensor"]
+workbench = 2
+craft_time = "15–30 sec"
+craft = { "Metal Fragments" = 75 }
+research = 75
+tech_tree = 90
+recycle = { "Metal Fragments" = 45 }
+
+["Large Solar Panel"]
+workbench = 1
+craft_time = "7–30 sec"
+craft = { "High Quality Metal" = 5, "Tech Trash" = 1 }
+research = 75
+tech_tree = 83
+recycle = { "High Quality Metal" = 3, "Tech Trash" = "1 (60%)" }
+
+["Wind Turbine"]
+workbench = 2
+craft_time = "15–30 sec"
+craft = { "Wood" = 500, "High Quality Metal" = 10, "Gears" = 3, "Sheet Metal" = 3 }
+research = 125
+tech_tree = 150
+recycle = { "Wood" = 300, "High Quality Metal" = 6, "Gears" = 2, "Sheet Metal" = 2 }
+
+["Small Rechargeable Battery"]
+workbench = 1
+craft_time = "7–30 sec"
+craft = { "High Quality Metal" = 5 }
+research = 20
+tech_tree = 22
+recycle = { "High Quality Metal" = 3 }
+
+["Medium Rechargeable Battery"]
+workbench = 2
+craft_time = "15–30 sec"
+craft = { "High Quality Metal" = 5, "Tech Trash" = 1 }
+research = 75
+tech_tree = 90
+recycle = { "High Quality Metal" = 3, "Tech Trash" = "1 (60%)" }
+
+["Large Rechargeable Battery"]
+workbench = 2
+craft_time = "15–30 sec"
+craft = { "High Quality Metal" = 10, "Tech Trash" = 2 }
+research = 75
+tech_tree = 90
+recycle = { "High Quality Metal" = 6, "Tech Trash" = 2 }
+
+["Test Generator"]
+craft = {}   # not craftable
+recycle = { "High Quality Metal" = 15, "Gears" = 3, "Metal Pipe" = 2, "Electric Fuse" = 3 }
+
+["Switch"]
+workbench = 1
+craft_time = "7–30 sec"
+craft = { "Metal Fragments" = 100 }
+research = 20
+tech_tree = 22
+recycle = { "Metal Fragments" = 60 }
+
+["Electrical Branch"]
+workbench = 1
+craft_time = "7–30 sec"
+craft = { "Metal Fragments" = 75 }
+research = 20
+tech_tree = 22
+recycle = { "Metal Fragments" = 45 }
+
+["Splitter"]
+workbench = 1
+craft_time = "7–30 sec"
+craft = { "Metal Fragments" = 100 }
+research = 20
+tech_tree = 22
+recycle = { "Metal Fragments" = 60 }
+
+["Root Combiner"]
+workbench = 1
+craft_time = "7–30 sec"
+craft = { "Metal Fragments" = 75 }
+research = 75
+tech_tree = 83
+recycle = { "Metal Fragments" = 45 }

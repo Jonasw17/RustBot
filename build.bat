@@ -36,7 +36,7 @@ if exist dist\rust-bot.exe (
     echo Your files are in dist\
     echo   rust-bot.exe  - the bot
     echo.
-    echo Copy both files plus your .env to wherever you want to run the bot.
+    echo Copy rust-bot.exe, your .env and the data folder to wherever you want to run the bot.
 ) else (
     echo FAILED - check errors above
 )

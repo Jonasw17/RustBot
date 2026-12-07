@@ -1,0 +1,124 @@
+# Workbenches, furnaces, turrets, storage
+# Edit these values when a Rust update changes them, then run !reloaddata.
+# Keys: aliases, workbench (0-3), craft_time, craft, research, tech_tree, recycle, note
+# Initial values exported from rustlabs data (via rustplusplus).
+
+["Workbench Level 1"]
+aliases = ["t1", "wb1"]
+workbench = 0
+craft_time = "7–30 sec"
+craft = { "Wood" = 500, "Metal Fragments" = 100, "Scrap" = 50 }
+recycle = { "Wood" = 300, "Metal Fragments" = 60 }
+
+["Workbench Level 2"]
+aliases = ["t2", "wb2"]
+workbench = 1
+craft_time = "11–45 sec"
+craft = { "Metal Fragments" = 500, "High Quality Metal" = 20, "Scrap" = 500 }
+recycle = { "Metal Fragments" = 300, "High Quality Metal" = 12 }
+
+["Workbench Level 3"]
+aliases = ["t3", "wb3"]
+workbench = 2
+craft_time = "30 sec – 1 min"
+craft = { "Metal Fragments" = 1000, "High Quality Metal" = 100, "Scrap" = 1250 }
+recycle = { "Metal Fragments" = 600, "High Quality Metal" = 60 }
+
+["Research Table"]
+workbench = 1
+craft_time = "7–30 sec"
+craft = { "Metal Fragments" = 200, "Scrap" = 20 }
+recycle = { "Metal Fragments" = 120 }
+
+["Repair Bench"]
+workbench = 1
+craft_time = "7–30 sec"
+craft = { "Metal Fragments" = 125 }
+research = 10
+recycle = { "Metal Fragments" = 75 }
+
+["Mixing Table"]
+workbench = 1
+craft_time = "7–30 sec"
+craft = { "Metal Fragments" = 200, "Stones" = 100 }
+research = 75
+tech_tree = 83
+recycle = { "Metal Fragments" = 120, "Stones" = 60 }
+
+["Furnace"]
+workbench = 0
+craft_time = "7–30 sec"
+craft = { "Stones" = 200, "Wood" = 100, "Low Grade Fuel" = 50 }
+research = 10
+recycle = { "Stones" = 120, "Wood" = 60, "Low Grade Fuel" = 30 }
+
+["Large Furnace"]
+workbench = 2
+craft_time = "20–40 sec"
+craft = { "Stones" = 500, "Wood" = 600, "Low Grade Fuel" = 75 }
+research = 125
+tech_tree = 150
+recycle = { "Stones" = 300, "Wood" = 360, "Low Grade Fuel" = 45 }
+
+["Small Oil Refinery"]
+workbench = 2
+craft_time = "15–30 sec"
+craft = { "Wood" = 200, "Metal Fragments" = 500, "Low Grade Fuel" = 250 }
+research = 75
+tech_tree = 90
+recycle = { "Wood" = 120, "Metal Fragments" = 300, "Low Grade Fuel" = 150 }
+
+["Auto Turret"]
+aliases = ["turret"]
+workbench = 2
+craft_time = "22–45 sec"
+craft = { "Targeting Computer" = 1, "CCTV Camera" = 1, "High Quality Metal" = 10 }
+research = 500
+tech_tree = 600
+recycle = { "High Quality Metal" = 6, "Targeting Computer" = "1 (60%)", "CCTV Camera" = "1 (60%)" }
+
+["SAM Site"]
+aliases = ["sam"]
+craft = {}   # not craftable
+recycle = { "High Quality Metal" = 30 }
+
+["Flame Turret"]
+workbench = 1
+craft_time = "7–30 sec"
+craft = { "Metal Fragments" = 200, "Empty Propane Tank" = 2, "Gears" = 1 }
+research = 75
+tech_tree = 83
+recycle = { "Metal Fragments" = 120, "Empty Propane Tank" = 2, "Gears" = "1 (60%)" }
+
+["Shotgun Trap"]
+workbench = 1
+craft_time = "7–30 sec"
+craft = { "Wood" = 500, "Metal Fragments" = 250, "Gears" = 2, "Rope" = 2 }
+research = 125
+tech_tree = 138
+recycle = { "Wood" = 300, "Metal Fragments" = 150, "Gears" = 2, "Rope" = 2 }
+
+["Wood Storage Box"]
+craft = {}   # not craftable
+
+["Large Wood Box"]
+workbench = 0
+craft_time = "7–30 sec"
+craft = { "Wood" = 250, "Metal Fragments" = 50 }
+research = 10
+recycle = { "Wood" = 150, "Metal Fragments" = 30 }
+
+["Sleeping Bag"]
+workbench = 0
+craft_time = "7–30 sec"
+craft = { "Cloth" = 30 }
+research = 10
+recycle = { "Cloth" = 18 }
+
+["Bed"]
+workbench = 1
+craft_time = "7–30 sec"
+craft = { "Cloth" = 60, "Metal Fragments" = 100, "Sewing Kit" = 2 }
+research = 75
+tech_tree = 83
+recycle = { "Cloth" = 36, "Metal Fragments" = 60, "Sewing Kit" = 2 }

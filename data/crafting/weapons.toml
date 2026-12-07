@@ -1,0 +1,199 @@
+# Weapons
+# Edit these values when a Rust update changes them, then run !reloaddata.
+# Keys: aliases, workbench (0-3), craft_time, craft, research, tech_tree, recycle, note
+# Initial values exported from rustlabs data (via rustplusplus).
+
+["Assault Rifle"]
+aliases = ["ak", "ak-47", "ak47"]
+workbench = 3
+craft_time = "45 sec"
+craft = { "High Quality Metal" = 50, "Wood" = 200, "Rifle Body" = 1, "Metal Spring" = 4 }
+research = 500
+tech_tree = 500
+recycle = { "High Quality Metal" = 30, "Wood" = 120, "Metal Spring" = 3, "Rifle Body" = "1 (60%)" }
+
+["LR-300 Assault Rifle"]
+aliases = ["lr", "lr-300", "lr300"]
+craft = {}   # not craftable
+recycle = { "High Quality Metal" = 24, "Metal Spring" = 2, "Burst Module" = 2, "Rifle Body" = "1 (60%)" }
+
+["MP5A4"]
+aliases = ["mp5"]
+workbench = 3
+craft_time = "30 sec"
+craft = { "High Quality Metal" = 15, "SMG Body" = 1, "Metal Spring" = 2 }
+research = 500
+tech_tree = 500
+recycle = { "High Quality Metal" = 9, "Metal Spring" = 2, "SMG Body" = "1 (60%)" }
+
+["Thompson"]
+aliases = ["tommy"]
+workbench = 2
+craft_time = "15–30 sec"
+craft = { "High Quality Metal" = 10, "Wood" = 100, "SMG Body" = 1, "Metal Spring" = 1 }
+research = 125
+tech_tree = 150
+recycle = { "High Quality Metal" = 6, "Wood" = 60, "SMG Body" = "1 (60%)", "Metal Spring" = "1 (60%)" }
+
+["Custom SMG"]
+workbench = 2
+craft_time = "15–30 sec"
+craft = { "High Quality Metal" = 8, "SMG Body" = 1, "Metal Spring" = 1 }
+research = 125
+tech_tree = 150
+recycle = { "High Quality Metal" = 5, "SMG Body" = "1 (60%)", "Metal Spring" = "1 (60%)" }
+
+["Semi-Automatic Rifle"]
+aliases = ["sar", "semi"]
+workbench = 2
+craft_time = "15–30 sec"
+craft = { "Semi Automatic Body" = 1, "Metal Spring" = 1, "Metal Fragments" = 450, "High Quality Metal" = 4 }
+research = 125
+tech_tree = 150
+recycle = { "Metal Fragments" = 270, "High Quality Metal" = 3, "Semi Automatic Body" = "1 (60%)", "Metal Spring" = "1 (60%)" }
+
+["Bolt Action Rifle"]
+aliases = ["bolt"]
+workbench = 3
+craft_time = "45 sec"
+craft = { "High Quality Metal" = 20, "Rifle Body" = 1, "Metal Pipe" = 3, "Metal Spring" = 1 }
+research = 500
+tech_tree = 500
+recycle = { "High Quality Metal" = 12, "Metal Pipe" = 2, "Rifle Body" = "1 (60%)", "Metal Spring" = "1 (60%)" }
+
+["L96 Rifle"]
+aliases = ["l96"]
+craft = {}   # not craftable
+recycle = { "High Quality Metal" = 24, "Metal Pipe" = 4, "Metal Spring" = 3, "Rifle Body" = "1 (60%)" }
+
+["M39 Rifle"]
+aliases = ["m39"]
+craft = {}   # not craftable
+recycle = { "Metal Spring" = 3, "High Quality Metal" = 30, "Rifle Body" = "1 (60%)" }
+
+["M249"]
+aliases = ["m2", "m249"]
+craft = {}   # not craftable
+recycle = { "High Quality Metal" = 24, "Metal Spring" = 4, "Gears" = 4, "Rifle Body" = "1 (60%)" }
+
+["HMLMG"]
+workbench = 3
+craft_time = "30 sec"
+craft = { "High Quality Metal" = 60, "Rifle Body" = 1, "Metal Spring" = 3, "Gears" = 2 }
+research = 500
+tech_tree = 500
+recycle = { "High Quality Metal" = 36, "Metal Spring" = 2, "Gears" = 2, "Rifle Body" = "1 (60%)" }
+
+["Pump Shotgun"]
+aliases = ["pump"]
+workbench = 2
+craft_time = "20–40 sec"
+craft = { "High Quality Metal" = 15, "Metal Pipe" = 2, "Metal Spring" = 1 }
+research = 125
+tech_tree = 150
+recycle = { "High Quality Metal" = 9, "Metal Pipe" = 2, "Metal Spring" = "1 (60%)" }
+
+["Spas-12 Shotgun"]
+aliases = ["spas"]
+craft = {}   # not craftable
+recycle = { "High Quality Metal" = 12, "Metal Pipe" = 3, "Metal Spring" = 2 }
+
+["Double Barrel Shotgun"]
+aliases = ["db", "dbs"]
+workbench = 1
+craft_time = "10–40 sec"
+craft = { "Metal Fragments" = 175, "Metal Pipe" = 2 }
+research = 125
+tech_tree = 138
+recycle = { "Metal Fragments" = 105, "Metal Pipe" = 2 }
+
+["Waterpipe Shotgun"]
+workbench = 1
+craft_time = "7–30 sec"
+craft = { "Wood" = 150, "Metal Fragments" = 75 }
+research = 75
+tech_tree = 83
+recycle = { "Wood" = 90, "Metal Fragments" = 45 }
+
+["Revolver"]
+workbench = 1
+craft_time = "7–30 sec"
+craft = { "Metal Pipe" = 1, "Cloth" = 25, "Metal Fragments" = 125 }
+research = 75
+tech_tree = 83
+recycle = { "Cloth" = 15, "Metal Fragments" = 75, "Metal Pipe" = "1 (60%)" }
+
+["Python Revolver"]
+aliases = ["python"]
+workbench = 2
+craft_time = "15–30 sec"
+craft = { "Metal Pipe" = 3, "Metal Spring" = 1, "High Quality Metal" = 10 }
+research = 125
+tech_tree = 150
+recycle = { "Metal Pipe" = 2, "High Quality Metal" = 6, "Metal Spring" = "1 (60%)" }
+
+["Semi-Automatic Pistol"]
+aliases = ["p2", "p250"]
+workbench = 2
+craft_time = "15–30 sec"
+craft = { "Semi Automatic Body" = 1, "High Quality Metal" = 4, "Metal Pipe" = 1 }
+research = 125
+tech_tree = 150
+recycle = { "High Quality Metal" = 3, "Semi Automatic Body" = "1 (60%)", "Metal Pipe" = "1 (60%)" }
+
+["Prototype 17"]
+craft = {}   # not craftable
+recycle = { "High Quality Metal" = 3, "Burst Module" = 2, "Semi Automatic Body" = "1 (60%)", "Metal Pipe" = "1 (60%)" }
+
+["Eoka Pistol"]
+aliases = ["eoka"]
+workbench = 0
+craft_time = "7–30 sec"
+craft = { "Wood" = 75, "Metal Fragments" = 30 }
+research = 10
+recycle = { "Wood" = 45, "Metal Fragments" = 18 }
+
+["Nailgun"]
+workbench = 1
+craft_time = "7–30 sec"
+craft = { "Metal Fragments" = 75, "Scrap" = 15 }
+recycle = { "Scrap" = 12, "Metal Fragments" = 45 }
+
+["Crossbow"]
+workbench = 1
+craft_time = "7–30 sec"
+craft = { "Wood" = 200, "Metal Fragments" = 75, "Rope" = 2 }
+research = 10
+recycle = { "Wood" = 120, "Metal Fragments" = 45, "Rope" = 2 }
+
+["Compound Bow"]
+workbench = 1
+craft_time = "7–30 sec"
+craft = { "Wood" = 100, "Metal Fragments" = 75, "Rope" = 2 }
+research = 75
+tech_tree = 83
+recycle = { "Wood" = 60, "Metal Fragments" = 45, "Rope" = 2 }
+
+["Hunting Bow"]
+workbench = 0
+craft_time = "7–30 sec"
+craft = { "Wood" = 200, "Cloth" = 50 }
+research = 10
+recycle = { "Wood" = 120, "Cloth" = 30 }
+
+["Rocket Launcher"]
+aliases = ["rl"]
+workbench = 2
+craft_time = "30 sec – 1 min"
+craft = { "High Quality Metal" = 40, "Metal Pipe" = 4 }
+research = 500
+tech_tree = 600
+recycle = { "High Quality Metal" = 24, "Metal Pipe" = 3 }
+
+["Multiple Grenade Launcher"]
+craft = {}   # not craftable
+recycle = { "High Quality Metal" = 15, "Metal Pipe" = 2 }
+
+["Minigun"]
+craft = {}   # not craftable
+recycle = { "High Quality Metal" = 30, "Rifle Body" = 3, "Metal Spring" = 4, "Metal Pipe" = 8 }

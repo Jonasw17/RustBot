@@ -1,0 +1,102 @@
+# Armor and clothing
+# Edit these values when a Rust update changes them, then run !reloaddata.
+# Keys: aliases, workbench (0-3), craft_time, craft, research, tech_tree, recycle, note
+# Initial values exported from rustlabs data (via rustplusplus).
+
+["Metal Facemask"]
+aliases = ["mask", "metal facemask"]
+workbench = 3
+craft_time = "45 sec"
+craft = { "Leather" = 50, "High Quality Metal" = 15, "Sewing Kit" = 6 }
+research = 500
+tech_tree = 500
+recycle = { "Leather" = 30, "High Quality Metal" = 9, "Sewing Kit" = 4 }
+
+["Metal Chest Plate"]
+aliases = ["chestplate"]
+workbench = 3
+craft_time = "45 sec"
+craft = { "Leather" = 50, "High Quality Metal" = 18, "Sewing Kit" = 8 }
+research = 500
+tech_tree = 500
+recycle = { "Leather" = 30, "High Quality Metal" = 11, "Sewing Kit" = 5 }
+
+["Road Sign Jacket"]
+aliases = ["roadsign"]
+workbench = 2
+craft_time = "15–30 sec"
+craft = { "Leather" = 20, "Road Signs" = 2, "Sewing Kit" = 2 }
+research = 75
+tech_tree = 90
+recycle = { "Leather" = 12, "Road Signs" = 2, "Sewing Kit" = 2 }
+
+["Road Sign Kilt"]
+workbench = 2
+craft_time = "15–30 sec"
+craft = { "Leather" = 10, "Road Signs" = 1, "Sewing Kit" = 2 }
+research = 75
+tech_tree = 90
+recycle = { "Leather" = 6, "Sewing Kit" = 2, "Road Signs" = "1 (60%)" }
+
+["Coffee Can Helmet"]
+workbench = 2
+craft_time = "15–30 sec"
+craft = { "Cloth" = 15, "Metal Fragments" = 60, "Sewing Kit" = 1 }
+research = 75
+tech_tree = 90
+recycle = { "Cloth" = 9, "Metal Fragments" = 36, "Sewing Kit" = "1 (60%)" }
+
+["Heavy Plate Helmet"]
+workbench = 2
+craft_time = "22–45 sec"
+craft = { "Sheet Metal" = 1, "High Quality Metal" = 4 }
+research = 125
+tech_tree = 150
+recycle = { "High Quality Metal" = 3, "Sheet Metal" = "1 (60%)" }
+
+["Heavy Plate Jacket"]
+workbench = 2
+craft_time = "22–45 sec"
+craft = { "Sheet Metal" = 2, "High Quality Metal" = 4 }
+research = 125
+tech_tree = 150
+recycle = { "Sheet Metal" = 2, "High Quality Metal" = 3 }
+
+["Heavy Plate Pants"]
+workbench = 2
+craft_time = "22–45 sec"
+craft = { "Sheet Metal" = 1, "High Quality Metal" = 4 }
+research = 125
+tech_tree = 150
+recycle = { "High Quality Metal" = 3, "Sheet Metal" = "1 (60%)" }
+
+["Riot Helmet"]
+workbench = 1
+craft_time = "7–30 sec"
+craft = { "Cloth" = 10, "Metal Fragments" = 50 }
+research = 75
+tech_tree = 83
+recycle = { "Cloth" = 6, "Metal Fragments" = 30 }
+
+["Hazmat Suit"]
+aliases = ["hazzy"]
+workbench = 2
+craft_time = "10–20 sec"
+craft = { "Tarp" = 5, "Sewing Kit" = 2, "High Quality Metal" = 8 }
+research = 125
+tech_tree = 150
+recycle = { "Tarp" = 3, "Sewing Kit" = 2, "High Quality Metal" = 5 }
+
+["Wood Armor Helmet"]
+workbench = 0
+craft_time = "5–20 sec"
+craft = { "Cloth" = 15, "Wood" = 200 }
+research = 10
+recycle = { "Cloth" = 9, "Wood" = 120 }
+
+["Wood Armor Pants"]
+workbench = 0
+craft_time = "5–20 sec"
+craft = { "Rope" = 1, "Wood" = 200 }
+research = 10
+recycle = { "Wood" = 120, "Rope" = "1 (60%)" }

@@ -1,0 +1,22 @@
+# Answers for free-text questions (anything after ! that isn't a command).
+# An answer is used when ALL its keywords appear in the question.
+
+[smart_switch]
+keywords = ["smart", "switch"]
+answer = "Pair the switch in-game (hold E -> Pair). The bot adds it automatically; toggle with !sson / !ssoff <name>."
+
+[raid_alarm]
+keywords = ["raid", "alarm"]
+answer = "Wire a Smart Alarm to a sensor in your base and pair it in-game. When it gets power the bot DMs you and posts in the notification channel."
+
+[fragments]
+keywords = ["fragment"]
+answer = "See !fragments basic and !fragments advanced."
+
+[scrap]
+keywords = ["scrap", "farm"]
+answer = "Tier 1 monuments (Gas Station, Supermarket), road loot and recycling components. Oil Rig / Cargo give lots of scrap but are high risk."
+
+[bradley]
+keywords = ["bradley"]
+answer = "Bradley APC patrols Launch Site. Use HV rockets or 40mm HE; it drops Bradley crates."

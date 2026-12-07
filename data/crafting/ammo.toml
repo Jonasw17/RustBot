@@ -1,0 +1,129 @@
+# Ammunition and rockets
+# Edit these values when a Rust update changes them, then run !reloaddata.
+# Keys: aliases, workbench (0-3), craft_time, craft, research, tech_tree, recycle, note
+# Initial values exported from rustlabs data (via rustplusplus).
+
+["5.56 Rifle Ammo"]
+workbench = 2
+craft_time = "1–3 sec"
+craft = { "Metal Fragments" = 10, "Gun Powder" = 5 }
+research = 125
+tech_tree = 150
+recycle = { "Metal Fragments" = 2, "Gun Powder" = 1 }
+
+["Explosive 5.56 Rifle Ammo"]
+aliases = ["explo"]
+workbench = 3
+craft_time = "3 sec"
+craft = { "Metal Fragments" = 10, "Gun Powder" = 20, "Sulfur" = 10 }
+research = 125
+tech_tree = 125
+recycle = { "Metal Fragments" = 3, "Gun Powder" = 6, "Sulfur" = 3 }
+
+["HV 5.56 Rifle Ammo"]
+workbench = 3
+craft_time = "3 sec"
+craft = { "Metal Fragments" = 10, "Gun Powder" = 10 }
+research = 125
+tech_tree = 125
+recycle = { "Metal Fragments" = 2, "Gun Powder" = 2 }
+
+["Incendiary 5.56 Rifle Ammo"]
+workbench = 3
+craft_time = "3 sec"
+craft = { "Metal Fragments" = 10, "Gun Powder" = 10, "Sulfur" = 5 }
+research = 125
+tech_tree = 125
+recycle = { "Metal Fragments" = 3, "Gun Powder" = 3, "Sulfur" = 2 }
+
+["Pistol Bullet"]
+workbench = 1
+craft_time = "1–3 sec"
+craft = { "Metal Fragments" = 10, "Gun Powder" = 5 }
+research = 75
+tech_tree = 83
+recycle = { "Metal Fragments" = 2, "Gun Powder" = 1 }
+
+["HV Pistol Ammo"]
+workbench = 2
+craft_time = "1–3 sec"
+craft = { "Metal Fragments" = 10, "Gun Powder" = 10 }
+research = 125
+tech_tree = 150
+recycle = { "Metal Fragments" = 2, "Gun Powder" = 2 }
+
+["Incendiary Pistol Bullet"]
+workbench = 2
+craft_time = "1–3 sec"
+craft = { "Metal Fragments" = 10, "Gun Powder" = 10, "Sulfur" = 5 }
+research = 125
+tech_tree = 150
+recycle = { "Metal Fragments" = 2, "Gun Powder" = 2, "Sulfur" = 1 }
+
+["12 Gauge Buckshot"]
+workbench = 2
+craft_time = "1–3 sec"
+craft = { "Metal Fragments" = 5, "Gun Powder" = 10 }
+research = 75
+tech_tree = 90
+recycle = { "Metal Fragments" = 2, "Gun Powder" = 3 }
+
+["12 Gauge Slug"]
+workbench = 2
+craft_time = "1–3 sec"
+craft = { "Metal Fragments" = 5, "Gun Powder" = 10 }
+research = 75
+tech_tree = 90
+recycle = { "Metal Fragments" = 2, "Gun Powder" = 3 }
+
+["Handmade Shell"]
+workbench = 0
+craft_time = "1–3 sec"
+craft = { "Stones" = 5, "Gun Powder" = 5 }
+research = 10
+recycle = { "Stones" = 2, "Gun Powder" = 2 }
+
+["Wooden Arrow"]
+workbench = 0
+craft_time = "1–3 sec"
+craft = { "Wood" = 25, "Stones" = 10 }
+research = 10
+recycle = { "Wood" = 8, "Stones" = 3 }
+
+["High Velocity Arrow"]
+workbench = 1
+craft_time = "1–3 sec"
+craft = { "Wood" = 20, "Metal Fragments" = 5 }
+research = 10
+recycle = { "Wood" = 6, "Metal Fragments" = 2 }
+
+["Rocket"]
+aliases = ["rocket"]
+workbench = 3
+craft_time = "10 sec"
+craft = { "Metal Pipe" = 2, "Gun Powder" = 150, "Explosives" = 10 }
+research = 125
+tech_tree = 125
+recycle = { "Metal Pipe" = 2, "Gun Powder" = 90, "Explosives" = 6 }
+
+["High Velocity Rocket"]
+aliases = ["hv"]
+workbench = 2
+craft_time = "5–10 sec"
+craft = { "Metal Pipe" = 1, "Gun Powder" = 100 }
+research = 125
+tech_tree = 150
+recycle = { "Gun Powder" = 60, "Metal Pipe" = "1 (60%)" }
+
+["Incendiary Rocket"]
+aliases = ["incen"]
+workbench = 2
+craft_time = "5–10 sec"
+craft = { "Metal Pipe" = 2, "Gun Powder" = 150, "Low Grade Fuel" = 75 }
+research = 125
+tech_tree = 150
+recycle = { "Metal Pipe" = 2, "Gun Powder" = 90, "Low Grade Fuel" = 45 }
+
+["40mm HE Grenade"]
+craft = {}   # not craftable
+recycle = { "Gun Powder" = 9, "Metal Pipe" = "1 (30%)", "Explosives" = "1 (30%)" }

@@ -40,7 +40,7 @@ if [ -f dist/rust-bot ]; then
     echo "Your files are in dist/"
     echo "  rust-bot  - the bot"
     echo
-    echo "Copy both files plus your .env to wherever you want to run the bot."
+    echo "Copy rust-bot, your .env and the data/ folder to wherever you want to run the bot."
 else
     echo "FAILED - check errors above"
     exit 1

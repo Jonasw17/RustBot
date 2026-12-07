@@ -24,7 +24,7 @@ What this means for the bot:
 
 1. **Install**
    ```bash
-   pip install -r requirements.txt     # Python 3.10+
+   pip install -r requirements.txt     # Python 3.10+ (3.11+ recommended)
    ```
    Node.js is needed once, for step 3.
 
@@ -78,14 +78,42 @@ What this means for the bot:
 
 Run `!help` for the full list.
 
-### Game data
+### Game data: editable files in `data/`
 
-Crafting, research, recycle, decay, upkeep, item and CCTV data is downloaded from the
-community-maintained [rustplusplus](https://github.com/alexemanuelol/rustplusplus) data files
-(GPL-3, sourced from rustlabs). It is cached in `game_data/` and refreshed weekly. Point
-`GAME_DATA_URL` at another copy to use your own. The crafting, research and recycle files there
-were last updated in Sept 2024, so recipes changed by later Rust updates may be off.
-Vehicle vendor prices and blueprint-fragment info are hand-maintained in `rust_info_db.py`.
+Recipes and prices live in plain TOML files that you edit when a Rust update changes something:
+
+```
+data/crafting/weapons.toml      ammo.toml  explosives.toml  building.toml  deployables.toml
+              electrical.toml   armor.toml tools.toml       vehicles.toml (car modules)
+data/prices/vehicles.toml       vendor prices
+data/info/blueprint_fragments.toml, questions.toml
+```
+
+An entry looks like this:
+
+```toml
+["Assault Rifle"]
+aliases = ["ak", "ak47"]
+workbench = 3
+craft_time = "45 sec"
+craft = { "High Quality Metal" = 50, "Wood" = 200, "Rifle Body" = 1, "Metal Spring" = 4 }
+research = 500        # Research Table scrap
+tech_tree = 500       # workbench tech tree scrap
+recycle = { "High Quality Metal" = 30, "Wood" = 120, "Rifle Body" = "1 (60%)" }
+note = "optional text"
+```
+
+- Edit a value, then run `!reloaddata` in Discord (needs Manage Server). It reports typos and
+  wrong value types. No restart needed.
+- To add an item with its current values filled in:
+  `python tools/export_game_data.py --add "Spas-12 Shotgun" --to weapons`.
+  A new category is just a new `.toml` file in the same folder.
+- Items that aren't in `data/` fall back to data downloaded from the community-maintained
+  [rustplusplus](https://github.com/alexemanuelol/rustplusplus) files (GPL-3, sourced from
+  rustlabs, cached in `game_data/` and refreshed weekly). Decay, upkeep and CCTV always come
+  from there.
+- The starting values in `data/crafting/` were exported from that source, whose crafting data
+  dates from Sept 2024. Check anything that changed since. The vendor prices were entered by hand.
 
 ## Files
 
@@ -102,7 +130,9 @@ death_tracker.py            team death detection + history
 grid_coordinates.py         world coordinates -> grid (e.g. K15)
 status_embed.py             server status embed
 game_data.py                downloaded game data lookups
-rust_info_db.py             hand-maintained vehicle / fragment info
+local_data.py               loads the editable data/*.toml files
+data/                       editable recipes, prices, fragment info, Q&A
+tools/export_game_data.py   generate / extend data/crafting from downloaded data
 timers.py                   persistent timers
 tests/                      offline tests: python -m unittest discover -s tests
 ```
