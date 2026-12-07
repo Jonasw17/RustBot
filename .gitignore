@@ -2,7 +2,8 @@
 .idea
 servers.json
 rustplus.config.json
-/__pycache__/
+__pycache__/
+*.pyc
 .build/
 /dist/
 pair.spec
