@@ -10,3 +10,20 @@ rust-bot.spec
 pair.exe
 rust-bot.exe
 users.json
+
+# Bot runtime data (contains per-user / per-server state)
+users.json.tmp
+devices.json
+devices.json.tmp
+raid_alarm.json
+fcm_persistent_ids.json
+status_messages.json
+event_timestamps.json
+death_history.json
+timers.json
+alarms.json
+switches.json
+storage_monitors.json
+errors.log*
+game_data/
+/build/

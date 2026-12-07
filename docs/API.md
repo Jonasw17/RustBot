@@ -1,3 +1,5 @@
+> **Outdated (Dec 2026):** written before the Facepunch relay / devices rewrite. See README.md for current behaviour.
+
 # API Documentation
 
 Internal API documentation for developers working with the Rust+ Discord Bot codebase.

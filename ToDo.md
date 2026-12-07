@@ -1,58 +1,32 @@
-#### TODO:
+#### DONE (Dec 2026 rewrite)
 
-- camera pictures? (https://github.com/liamcottle/rustplus.js/blob/master/camera.js)
+- Rust+ relay support (Nov 5, 2026 Rust update): rustplus 6.2.1, auth token stored, pairing by server `id`
+- Auth token expiry warnings (DM), re-register keeps servers/devices, `!settoken`
+- In-game team chat commands (`!pop`, `!events`, `!sson`, `!tc`, ...)
+- Smart devices auto-added when paired in-game (switch / alarm / storage monitor)
+- Raid alarm via Smart Alarm notifications (DM + channel + optional voice sound)
+- Storage monitor change notifications + TC upkeep warnings (`!tc`)
+- Death tracker wired up (uses `death_time`), `!deaths`
+- Event notifications: cargo, heli (incl. taken down), chinook, oil rig triggered, travelling vendor
+- Marker type IDs fixed, grid coordinates fixed (146.3m cells, rows from top)
+- `!uptime`, `!sson`/`!ssoff`, `!map` fixed
+- Live status embed edited in place
+- Chat relay (team chat <-> Discord)
+- Game data downloaded from rustplusplus instead of hand-written tables
 
-- map jpeg for connection info (https://github.com/liamcottle/rustplus.js/blob/master/examples/5\_download\_map\_jpeg.js)
+#### TO TEST (needs a live server)
 
+- Pair a server after the relay change -> bot connects through relay
+- Pair switch / alarm / storage monitor -> appears in `!devices`
+- Trigger a Smart Alarm -> DM + channel post (+ voice if RAID_ALARM_SOUND set)
+- In-game `!pop` in team chat -> bot replies
+- Oil rig trigger detection (CH47 spawn near rig)
+- `!afk` after a few minutes of data
+
+#### TODO
+
+- camera pictures? (rustplus `get_camera_manager`, https://github.com/liamcottle/rustplus.js/blob/master/camera.js)
+- Clan chat / clan info (rustplus 6.2 `get_clan_info`)
+- Vending machine search (`!vend <item>` using vending machine markers' sell orders)
+- Verify vehicle vendor prices in `rust_info_db.py` in-game
 - Maybe AI integration
-
-
-
-
-
-#### TO FIX: 
-
-- commands working in-game chat, currently only works in discord 
-- need a command to add a new raidalarm (smartalarm) to the database, and then have the bot check for it every 5 minutes or so, if there is a new one
-
-
-#### TO TEST:
-
-##### RaidAlarm:
-
-- Send DM with the message "You're being raided"
-	- make bot join voicechat saying the same message
-
-
-##### Fixes:
-
-	- !uptime needs to show server uptime
-
-	- !events needs to be checked on (active time etc)
-
-	- Location of teammate upon death? Currently the GridLetter and Number are wrong. FYI not every map is the same size, therefore if a map is bigger there will be a column AA next to column Z. Rows are the numbers.
-
-
-
-test: 
-
-- !addSM (add a storage monitor)
-
-- !viewSM (view the storage)
-
-- !deleteSM (delete storageMonitor
-
-
-
-- The problem lies with getting the pairing details from in-game. I will quickly explain the pairing process.
-
-New server -> Pair server by: ESC then at the top of the screen there is a red button "PAIRING"; click on it; then Pair; next, open APP and PAIR.
-
-\*after some time you have crafted Smart Devices\*
-
-Take a wiring tool and look at the device in question, click pair.
-
-This will send a request to your app to pair. => This request we want to emulate to our discordbot. So both the app and the bot receive the details the gameserver sends.
-
-
-

@@ -1,237 +1,95 @@
 """
 storage_monitor.py
 ────────────────────────────────────────────────────────────────────────────
-Storage Monitor System - Track storage containers in Rust+
+Storage Monitor helpers (devices are stored in devices.py).
 
-Features:
-- Add storage monitors with custom names
-- View current storage contents
-- Auto-notification when storage changes
-- Per-user, per-server storage tracking
+- Read container contents with real item names
+- Detect changes between polls (someone took / added items)
+- Tool Cupboard upkeep: a Storage Monitor attached to a TC reports when the
+  base starts decaying (protection_expiry)
 """
 
-import asyncio
-import json
 import logging
-from pathlib import Path
-from typing import Optional, Dict, List
+import time
+from typing import Dict, List, Optional
+
 import discord
 from rustplus import RustError
+from rustplus.utils.grab_items import translate_id_to_stack
 
 log = logging.getLogger("StorageMonitor")
 
-STORAGE_FILE = Path("storage_monitors.json")
+UPKEEP_WARN_SECS = 6 * 3600
 
 
-class StorageMonitorManager:
+def item_name(item_id: int) -> str:
+    name = translate_id_to_stack(item_id)
+    return name if name and name != "Not Found" else f"Item {item_id}"
+
+
+async def read_storage(socket, entity_id: int) -> dict:
     """
-    Manages storage monitors for multiple users across servers.
-    
-    Storage format:
-    {
-      "discord_id_ip:port_name": {
-        "entity_id": 12345,
-        "name": "main_loot",
-        "last_items": [...],
-        "discord_id": "123456789",
-        "server_key": "ip:port"
-      }
+    Returns {"items": {name: qty}, "capacity": int, "used_slots": int,
+             "is_tc": bool, "upkeep_secs": float | None}
+    Raises RuntimeError on Rust+ errors.
+    """
+    result = await socket.get_entity_info(int(entity_id))
+    if isinstance(result, RustError):
+        raise RuntimeError(result.reason)
+    if result.type not in (3, 0):  # 3 = StorageMonitor
+        raise RuntimeError("that entity is not a Storage Monitor")
+
+    items: Dict[str, int] = {}
+    for it in result.items:
+        name = item_name(it.item_id) + (" (BP)" if it.item_is_blueprint else "")
+        items[name] = items.get(name, 0) + int(it.quantity)
+
+    upkeep = None
+    if result.has_protection or result.protection_expiry:
+        upkeep = max(0.0, result.protection_expiry - time.time()) if result.protection_expiry else 0.0
+
+    return {
+        "items": items,
+        "capacity": result.capacity,
+        "used_slots": len(result.items),
+        "is_tc": bool(result.has_protection or result.protection_expiry),
+        "upkeep_secs": upkeep,
     }
-    """
-    
-    def __init__(self):
-        self._monitors: Dict = self._load()
-        self._notify_callback: Optional[callable] = None
-    
-    def set_notify_callback(self, callback):
-        """Set callback for storage change notifications"""
-        self._notify_callback = callback
-    
-    def _load(self) -> dict:
-        try:
-            if STORAGE_FILE.exists():
-                return json.loads(STORAGE_FILE.read_text())
-        except Exception as e:
-            log.warning(f"Could not load storage monitors: {e}")
-        return {}
-    
-    def _save(self):
-        try:
-            STORAGE_FILE.write_text(json.dumps(self._monitors, indent=2))
-        except Exception as e:
-            log.error(f"Could not save storage monitors: {e}")
-    
-    def add_monitor(self, discord_id: str, server_key: str, name: str, 
-                   entity_id: int) -> tuple[bool, str]:
-        """
-        Add a storage monitor.
-        
-        Args:
-            discord_id: Discord user ID
-            server_key: Server identifier (ip:port)
-            name: Custom name for this storage
-            entity_id: Rust+ entity ID
-            
-        Returns:
-            (success, message)
-        """
-        full_key = f"{discord_id}_{server_key}_{name}"
-        
-        if full_key in self._monitors:
-            return False, f"Storage monitor `{name}` already exists. Use a different name."
-        
-        self._monitors[full_key] = {
-            "entity_id": entity_id,
-            "name": name,
-            "last_items": [],
-            "discord_id": discord_id,
-            "server_key": server_key
-        }
-        self._save()
-        
-        log.info(f"Added storage monitor: {name} (entity {entity_id}) for user {discord_id}")
-        return True, f"Storage monitor **{name}** added with entity ID `{entity_id}`"
-    
-    def remove_monitor(self, discord_id: str, server_key: str, 
-                      name: str) -> tuple[bool, str]:
-        """Remove a storage monitor"""
-        full_key = f"{discord_id}_{server_key}_{name}"
-        
-        if full_key not in self._monitors:
-            return False, f"Storage monitor `{name}` not found."
-        
-        del self._monitors[full_key]
-        self._save()
-        
-        log.info(f"Removed storage monitor: {name} for user {discord_id}")
-        return True, f"Storage monitor **{name}** removed"
-    
-    def get_monitors_for_user(self, discord_id: str, 
-                             server_key: str = None) -> List[dict]:
-        """Get all storage monitors for a user (optionally filtered by server)"""
-        monitors = []
-        
-        for full_key, data in self._monitors.items():
-            if not full_key.startswith(f"{discord_id}_"):
-                continue
-            
-            if server_key and data["server_key"] != server_key:
-                continue
-            
-            monitors.append(data)
-        
-        return monitors
-    
-    async def check_storage(self, socket, discord_id: str, server_key: str, 
-                          name: str) -> tuple[bool, str | dict]:
-        """
-        Check current contents of a storage monitor.
-        
-        Returns:
-            (success, data)
-            data is either error message (str) or storage info (dict)
-        """
-        full_key = f"{discord_id}_{server_key}_{name}"
-        
-        if full_key not in self._monitors:
-            return False, f"Storage monitor `{name}` not found."
-        
-        monitor = self._monitors[full_key]
-        entity_id = monitor["entity_id"]
-        
-        try:
-            # Get storage contents from Rust+ API
-            result = await socket.get_entity_info(entity_id)
-            
-            if isinstance(result, RustError):
-                return False, f"Error reading storage: {result.reason}"
-            
-            # Extract item data
-            items = []
-            if hasattr(result, 'items') and result.items:
-                for item in result.items:
-                    items.append({
-                        "name": getattr(item, 'name', 'Unknown'),
-                        "quantity": getattr(item, 'quantity', 0),
-                        "item_id": getattr(item, 'item_id', 0)
-                    })
-            
-            # Update last known state
-            monitor["last_items"] = items
-            self._save()
-            
-            return True, {
-                "name": name,
-                "entity_id": entity_id,
-                "items": items,
-                "capacity": getattr(result, 'capacity', 0) if hasattr(result, 'capacity') else len(items)
-            }
-            
-        except Exception as e:
-            log.error(f"Error checking storage {name}: {e}")
-            return False, f"Error: {str(e)[:100]}"
-    
-    async def check_all_for_user(self, socket, discord_id: str, 
-                                server_key: str) -> List[dict]:
-        """Check all storage monitors for a user on current server"""
-        monitors = self.get_monitors_for_user(discord_id, server_key)
-        results = []
-        
-        for monitor in monitors:
-            success, data = await self.check_storage(
-                socket, discord_id, server_key, monitor["name"]
-            )
-            
-            if success and isinstance(data, dict):
-                results.append(data)
-        
-        return results
 
 
-# Module-level singleton
-storage_manager = StorageMonitorManager()
+def diff_items(old: Dict[str, int], new: Dict[str, int]) -> List[str]:
+    changes = []
+    for name in sorted(set(old) | set(new)):
+        delta = new.get(name, 0) - old.get(name, 0)
+        if delta:
+            changes.append(f"{'+' if delta > 0 else ''}{delta} {name}")
+    return changes
 
 
-def format_storage_embed(storage_data: dict, user_name: str = None) -> discord.Embed:
-    """Format storage data as Discord embed"""
-    name = storage_data["name"]
-    items = storage_data["items"]
-    entity_id = storage_data["entity_id"]
-    
-    embed = discord.Embed(
-        title=f"Storage: {name}",
-        color=0xCE422B,
-        timestamp=discord.utils.utcnow()
-    )
-    
+def fmt_upkeep(secs: Optional[float]) -> str:
+    if secs is None:
+        return "n/a"
+    if secs <= 0:
+        return "**DECAYING** (no upkeep)"
+    h, m = int(secs // 3600), int((secs % 3600) // 60)
+    return f"{h // 24}d {h % 24}h {m}m" if h >= 24 else f"{h}h {m}m"
+
+
+def format_storage_embed(name: str, entity_id: int, data: dict,
+                         server_name: str = "") -> discord.Embed:
+    title = f"{'Tool Cupboard' if data['is_tc'] else 'Storage'}: {name}"
+    embed = discord.Embed(title=title, color=0xCE422B, timestamp=discord.utils.utcnow())
+    items = data["items"]
     if not items:
-        embed.description = "Storage is empty"
+        embed.description = "Empty"
     else:
-        # Group items by name and sum quantities
-        item_summary = {}
-        for item in items:
-            item_name = item["name"]
-            qty = item["quantity"]
-            
-            if item_name in item_summary:
-                item_summary[item_name] += qty
-            else:
-                item_summary[item_name] = qty
-        
-        # Format item list
-        lines = []
-        for item_name, qty in sorted(item_summary.items()):
-            lines.append(f"**{qty}x** {item_name}")
-        
-        embed.description = "\n".join(lines)
-    
-    embed.add_field(
-        name="Info",
-        value=f"Entity ID: `{entity_id}`\nItems: {len(items)}",
-        inline=False
-    )
-    
-    if user_name:
-        embed.set_footer(text=f"Monitored by {user_name}")
-    
+        lines = [f"**{qty:,}x** {item}" for item, qty in sorted(items.items(), key=lambda kv: -kv[1])]
+        text = "\n".join(lines)
+        embed.description = text if len(text) <= 4000 else text[:3990] + "\n..."
+    if data["is_tc"]:
+        embed.add_field(name="Upkeep", value=fmt_upkeep(data["upkeep_secs"]), inline=True)
+    embed.add_field(name="Slots", value=f"{data['used_slots']}/{data['capacity'] or '?'}", inline=True)
+    embed.add_field(name="Entity", value=f"`{entity_id}`", inline=True)
+    if server_name:
+        embed.set_footer(text=server_name)
     return embed

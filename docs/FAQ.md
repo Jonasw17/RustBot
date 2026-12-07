@@ -1,3 +1,5 @@
+> **Outdated (Dec 2026):** written before the Facepunch relay / devices rewrite. See README.md for current behaviour.
+
 # Frequently Asked Questions (FAQ)
 
 ## General Questions

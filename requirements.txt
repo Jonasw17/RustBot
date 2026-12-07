@@ -1,13 +1,13 @@
 # Discord bot framework
 discord.py>=2.3.0
 
-# Required for voice support in discord.py
+# Voice support for the raid alarm sound (also needs ffmpeg on PATH)
 PyNaCl>=1.5.0
 
-# Rust+ Companion API wrapper (olijeffers0n/rustplus)
-# Includes FCMListener for automatic server pairing
-rustplus>=6.0.9
+# Rust+ API wrapper (olijeffers0n/rustplus)
+# 6.2.1+ is required: it supports the Facepunch relay that Rust+ has used
+# since the Nov 5, 2026 Rust update (direct app-port connections are refused).
+rustplus>=6.2.1
 
 # Environment variable loader
 python-dotenv>=1.0.0
-

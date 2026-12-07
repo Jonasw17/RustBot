@@ -1,160 +1,86 @@
 """
 grid_coordinates.py
 ────────────────────────────────────────────────────────────────────────────
-Helper functions for converting Rust world coordinates to grid references.
+Convert Rust+ world coordinates to in-game map grid references (e.g. "K15").
 
-Rust maps use a grid system with columns (A-Z, AA-ZZ, etc.) and rows (0-29).
-The grid size varies based on map size.
+How the Rust grid works:
+- Every grid square is 146.28571 m (map size / ~146.3 squares across)
+- Columns are letters from the LEFT edge: A..Z, then AA, AB, ...
+- Rows are numbers from the TOP edge: 0, 1, 2, ...
+- Rust+ coordinates have (0, 0) in the BOTTOM-left corner, so the row is
+  computed from (map_size - y)
 """
 
-import math
 from typing import Tuple
 
+GRID_CELL_SIZE = 146.28571428571428
 
-def get_grid_size(map_size: int) -> Tuple[int, int]:
-    """
-    Calculate grid dimensions based on map size.
-    
-    Args:
-        map_size: Map size (e.g., 3000, 4000, 4500)
-    
-    Returns:
-        (grid_width, grid_height) - dimensions of each grid cell
-    """
-    # Rust maps are typically square
-    # Standard grids are 26x26 for most maps (A-Z, 0-25)
-    # Larger maps may extend to AA, AB, etc.
-    
-    # Most common: 30 rows (0-29), variable columns
-    grid_rows = 30
-    
-    # Calculate grid columns based on map size
-    # Typical: 4500 = 30x30, 4000 = 27x27, 3000 = 20x20
-    grid_cols = int(math.ceil(map_size / 150))  # ~150 units per grid cell
-    
-    cell_width = map_size / grid_cols
-    cell_height = map_size / grid_rows
-    
-    return (cell_width, cell_height)
+
+def grid_count(map_size: int) -> int:
+    """Number of grid squares across the map."""
+    return max(1, int(map_size // GRID_CELL_SIZE))
 
 
 def column_to_letter(col: int) -> str:
-    """
-    Convert column number to letter(s).
-    
-    0 -> A, 25 -> Z, 26 -> AA, 27 -> AB, etc.
-    
-    Args:
-        col: Column index (0-based)
-    
-    Returns:
-        Column letter(s)
-    """
+    """0 -> A, 25 -> Z, 26 -> AA, 27 -> AB ..."""
     result = ""
-    col += 1  # Make 1-based for the algorithm
-    
+    col += 1
     while col > 0:
         col -= 1
-        result = chr(ord('A') + (col % 26)) + result
+        result = chr(ord("A") + (col % 26)) + result
         col //= 26
-    
     return result
 
 
+def letter_to_column(letters: str) -> int:
+    col = 0
+    for ch in letters.upper():
+        col = col * 26 + (ord(ch) - ord("A") + 1)
+    return col - 1
+
+
 def world_to_grid(x: float, y: float, map_size: int) -> str:
-    """
-    Convert world coordinates to grid reference.
-    
-    Args:
-        x: World X coordinate (0 to map_size)
-        y: World Y coordinate (0 to map_size)
-        map_size: Map size (e.g., 4500)
-    
-    Returns:
-        Grid reference string (e.g., "K15", "AA22")
-    """
-    # Get grid cell dimensions
-    cell_width, cell_height = get_grid_size(map_size)
-    
-    # Calculate grid column and row
-    # X axis = columns (A-Z, AA-ZZ, etc.)
-    # Y axis = rows (0-29)
-    col = int(x / cell_width)
-    row = int(y / cell_height)
-    
-    # Clamp to valid range
-    max_cols = int(map_size / cell_width)
-    max_rows = 30
-    
-    col = max(0, min(col, max_cols - 1))
-    row = max(0, min(row, max_rows - 1))
-    
-    # Convert to grid reference
-    col_letter = column_to_letter(col)
-    
-    return f"{col_letter}{row}"
+    """World coordinates -> grid reference, e.g. (1000, 3200) on 4500 -> 'G8'."""
+    if not map_size:
+        return "?"
+    cells = grid_count(map_size)
+    col = int(x // GRID_CELL_SIZE)
+    row = int((map_size - y) // GRID_CELL_SIZE)
+    col = max(0, min(col, cells - 1))
+    row = max(0, min(row, cells - 1))
+    return f"{column_to_letter(col)}{row}"
 
 
 def grid_to_world(grid_ref: str, map_size: int) -> Tuple[float, float]:
-    """
-    Convert grid reference to approximate world coordinates (center of grid).
-    
-    Args:
-        grid_ref: Grid reference (e.g., "K15", "AA22")
-        map_size: Map size
-    
-    Returns:
-        (x, y) world coordinates
-    """
-    # Parse grid reference
-    col_str = ""
-    row_str = ""
-    
-    for char in grid_ref:
-        if char.isalpha():
-            col_str += char
-        elif char.isdigit():
-            row_str += char
-    
-    if not col_str or not row_str:
+    """Grid reference -> world coordinates of the centre of that square."""
+    letters = "".join(c for c in grid_ref if c.isalpha())
+    digits = "".join(c for c in grid_ref if c.isdigit())
+    if not letters or not digits:
         raise ValueError(f"Invalid grid reference: {grid_ref}")
-    
-    # Convert column letters to number
-    col = 0
-    for char in col_str:
-        col = col * 26 + (ord(char.upper()) - ord('A') + 1)
-    col -= 1  # Convert back to 0-based
-    
-    row = int(row_str)
-    
-    # Get grid cell dimensions
-    cell_width, cell_height = get_grid_size(map_size)
-    
-    # Calculate center of grid cell
-    x = (col + 0.5) * cell_width
-    y = (row + 0.5) * cell_height
-    
-    return (x, y)
+    col = letter_to_column(letters)
+    row = int(digits)
+    x = (col + 0.5) * GRID_CELL_SIZE
+    y = map_size - (row + 0.5) * GRID_CELL_SIZE
+    return x, y
 
 
-# Example usage
+def is_outside_map(x: float, y: float, map_size: int) -> bool:
+    return x < 0 or y < 0 or x > map_size or y > map_size
+
+
+def distance(x1: float, y1: float, x2: float, y2: float) -> float:
+    return ((x2 - x1) ** 2 + (y2 - y1) ** 2) ** 0.5
+
+
+def describe_position(x: float, y: float, map_size: int) -> str:
+    """Grid ref, or a hint when the position is off the map (e.g. at sea)."""
+    if is_outside_map(x, y, map_size):
+        return "outside the map"
+    return world_to_grid(x, y, map_size)
+
+
 if __name__ == "__main__":
-    # Test conversions
-    map_size = 4500
-    
-    test_coords = [
-        (0, 0),
-        (4500, 4500),
-        (2250, 2250),
-        (1000, 1500),
-        (3500, 2800),
-    ]
-    
-    print(f"Map size: {map_size}")
-    print(f"Grid dimensions: {get_grid_size(map_size)}")
-    print()
-    
-    for x, y in test_coords:
-        grid = world_to_grid(x, y, map_size)
-        back_x, back_y = grid_to_world(grid, map_size)
-        print(f"({x:4}, {y:4}) -> {grid:4} -> ({back_x:6.1f}, {back_y:6.1f})")
+    size = 4500
+    for pt in [(0, size), (size, 0), (size / 2, size / 2), (1000, 3200)]:
+        g = world_to_grid(*pt, size)
+        print(pt, "->", g, "->", tuple(round(v) for v in grid_to_world(g, size)))

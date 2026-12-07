@@ -22,7 +22,7 @@ python -m PyInstaller ^
   --collect-all dotenv ^
   --collect-all aiohttp ^
   --collect-all websockets ^
-  bot.py
+  main.py
 
 echo.
 call deactivate

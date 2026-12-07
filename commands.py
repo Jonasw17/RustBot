@@ -1,53 +1,72 @@
+"""
+commands.py
+────────────────────────────────────────────────────────────────────────────
+Command router for Discord (and in-game team chat).
+
+Every command uses the caller's own Rust+ credentials and active server.
+"""
+
 import asyncio
 import io
 import logging
-import json as _json
 import time as _time_module
-import discord
-from pathlib import Path as _Path
 from datetime import datetime, timezone
-from rustplus import RustError
 from typing import Optional
-from status_embed import build_server_status_embed, _parse_time_to_float, _fmt_time_val
 
-from server_manager_multiuser import MultiUserServerManager
-from multi_user_auth import UserManager, cmd_register, cmd_whoami, cmd_users, cmd_unregister
-from timers import timer_manager
-from raid_alarm import raid_alarm, cmd_raidalarm
-from grid_coordinates import world_to_grid
-from rust_info_db import (
-    get_all_vehicle_costs,
-    get_all_car_module_costs,
-    get_vehicle_cost,
-    get_car_module_cost,
-    get_blueprint_fragment_info,
-    search_info,
-    DEVICE_CATEGORIES,
-    CRAFT_DATA,
-    RESEARCH_DATA,
-    RECYCLE_DATA,
-    DECAY_DATA,
-    UPKEEP_DATA,
-    CCTV_DATA,
-    BLUEPRINT_FRAGMENT_DATA
+import discord
+from rustplus import RustError
+
+from devices import device_store, TYPE_LABELS
+from death_tracker import death_tracker, format_death_history_embed
+from grid_coordinates import describe_position, distance
+from multi_user_auth import (
+    UserManager, cmd_register, cmd_settoken, cmd_whoami, cmd_users, cmd_unregister,
+    server_display_name,
 )
+from raid_alarm import cmd_raidalarm
+from rust_events import (
+    map_cache, event_tracker, time_tracker, team_activity, rig_crates, fmt_secs,
+    EXPLOSION, CH47, CARGO_SHIP, LOCKED_CRATE, PATROL_HELI, TRAVELLING_VENDOR, EVENT_NAMES,
+    LARGE_RIG, SMALL_RIG, RIG_NAMES, HACKABLE_CRATE_UNLOCK_SECS, CARGO_CRATE_DISTANCE,
+)
+from server_manager_multiuser import MultiUserServerManager
+from status_embed import build_server_status_embed, _fmt_time_val
+from storage_monitor import read_storage, format_storage_embed, fmt_upkeep
+from timers import timer_manager
+import game_data
+from rust_info_db import get_all_vehicle_costs, get_vehicle_cost, get_blueprint_fragment_info, search_info
+
 log = logging.getLogger("Commands")
 
 _BOT_START_TIME = _time_module.time()
 
-#  Clear Chat cmd
-async def cmd_clear(args: str, ctx) -> str | None:
-    """
-    !clear [amount]  - Delete last N messages (default 10, max 1000)
-    !clear all       - Delete all messages in channel (up to 1000)
-    """
-    if ctx is None:
-        return "Clear command only works from Discord (not in-game)."
+# Commands that work from in-game team chat (read-only, no Discord context needed)
+INGAME_COMMANDS = {
+    "pop", "players", "time", "wipe", "events", "heli", "cargo", "chinook", "large", "small",
+    "vendor", "online", "offline", "afk", "alive", "deaths", "sson", "ssoff", "ss", "tc",
+    "timer", "timers", "craft", "recycle", "research", "decay", "upkeep", "cctv", "help",
+    "uptime", "leader",
+}
 
+# Commands that need a live Rust+ connection
+LIVE_COMMANDS = {
+    "status", "info", "players", "pop", "online", "offline", "afk", "alive", "leader",
+    "team", "time", "map", "events", "wipe", "uptime", "heli", "cargo", "chinook",
+    "large", "small", "vendor", "say",
+    "sson", "ssoff", "sstoggle", "ss", "viewsm", "storage", "sm", "tc",
+    "deaths", "cleardeaths",
+}
+
+
+# ── Clear chat ────────────────────────────────────────────────────────────────
+
+async def cmd_clear(args: str, ctx) -> str | None:
+    """!clear [amount] / !clear all"""
+    if ctx is None or ctx.guild is None:
+        return "Clear only works in a server channel."
     if not ctx.channel.permissions_for(ctx.author).manage_messages:
         return "You need **Manage Messages** permission to use this command."
 
-    # Parse arguments
     if not args:
         amount = 10
     elif args.lower() == "all":
@@ -55,16 +74,14 @@ async def cmd_clear(args: str, ctx) -> str | None:
     else:
         try:
             amount = int(args)
-            if amount < 1:
-                return "Amount must be at least 1."
-            if amount > 1000:
-                return "Maximum 1000 messages can be cleared at once."
         except ValueError:
-            return "Usage: `!clear [amount]` or `!clear all`\nExample: `!clear 50`"
+            return "Usage: `!clear [amount]` or `!clear all`"
+        if not 1 <= amount <= 1000:
+            return "Amount must be between 1 and 1000."
 
     try:
         deleted = await ctx.channel.purge(limit=amount + 1)
-        confirmation = await ctx.channel.send(f"Cleared **{len(deleted) - 1}** message(s).")
+        confirmation = await ctx.channel.send(f"Cleared **{max(0, len(deleted) - 1)}** message(s).")
         await asyncio.sleep(5)
         await confirmation.delete()
         return None
@@ -74,707 +91,465 @@ async def cmd_clear(args: str, ctx) -> str | None:
         return f"Failed to clear messages: `{e}`"
 
 
-#  Event timestamp cache
-_EVENT_CACHE_FILE = _Path("event_timestamps.json")
-
-def _load_event_cache() -> dict:
-    try:
-        if _EVENT_CACHE_FILE.exists():
-            raw = _json.loads(_EVENT_CACHE_FILE.read_text())
-            cutoff = _time_module.time() - 7200
-            return {int(k): float(v) for k, v in raw.items() if float(v) >= cutoff}
-    except Exception:
-        pass
-    return {}
-
-def _save_event_cache(cache: dict):
-    try:
-        _EVENT_CACHE_FILE.write_text(_json.dumps({str(k): v for k, v in cache.items()}))
-    except Exception:
-        pass
-
-_event_first_seen: dict = _load_event_cache()
-
-#  Smart Switch registry
-_SWITCHES_FILE = _Path("switches.json")
-
-def _load_switches() -> dict:
-    try:
-        if _SWITCHES_FILE.exists():
-            return _json.loads(_SWITCHES_FILE.read_text())
-    except Exception:
-        pass
-    return {}
-
-def _save_switches(switches: dict):
-    try:
-        _SWITCHES_FILE.write_text(_json.dumps(switches, indent=2))
-    except Exception:
-        pass
-
-_switches: dict = _load_switches()
+# ── Timers ────────────────────────────────────────────────────────────────────
 
 async def cmd_timer(args: str) -> str:
-    """
-    Timer commands:
-    !timer add <duration> [text] - Add a new timer
-    !timer remove <id> - Remove a timer
-    !timer list - List all active timers
-
-    Duration format: 15m, 2h30m, 1h15m30s
-    """
+    """!timer add <duration> [text] | !timer remove <id> | !timers"""
     if not args:
         return timer_manager.list_timers()
-
     parts = args.split(None, 1)
-    subcommand = parts[0].lower()
-
-    if subcommand in ("list", "ls"):
+    sub = parts[0].lower()
+    if sub in ("list", "ls"):
         return timer_manager.list_timers()
-
-    elif subcommand in ("add", "set", "create"):
+    if sub in ("add", "set", "create"):
         if len(parts) < 2:
-            return (
-                "Usage: `!timer add <duration> [text]`\n"
-                "Examples:\n"
-                "* `!timer add 15m Furnace check`\n"
-                "* `!timer add 2h30m Raid defense`\n"
-                "* `!timer add 1h Base upkeep`"
-            )
-
+            return "Usage: `!timer add <duration> [text]` e.g. `!timer add 15m Furnace check`"
         rest = parts[1].split(None, 1)
-        duration = rest[0]
-        text = rest[1] if len(rest) > 1 else None
-
-        success, message = timer_manager.add(duration, text)
+        _, message = timer_manager.add(rest[0], rest[1] if len(rest) > 1 else None)
         return message
-
-    elif subcommand in ("remove", "rm", "delete", "del"):
+    if sub in ("remove", "rm", "delete", "del"):
         if len(parts) < 2:
             return "Usage: `!timer remove <id>`"
-
-        timer_id = parts[1]
-        success, message = timer_manager.remove(timer_id)
+        _, message = timer_manager.remove(parts[1])
         return message
-
-    else:
-        return (
-            "**Timer Commands:**\n"
-            "`!timer` or `!timer list` - Show active timers\n"
-            "`!timer add <duration> [text]` - Create timer\n"
-            "`!timer remove <id>` - Delete timer\n\n"
-            "**Duration Examples:**\n"
-            "`15m` = 15 minutes\n"
-            "`2h30m` = 2 hours 30 minutes\n"
-            "`1h15m30s` = 1 hour 15 min 30 sec"
-        )
+    # "!timer 15m text" shortcut
+    _, message = timer_manager.add(parts[0], parts[1] if len(parts) > 1 else None)
+    return message
 
 
-async def cmd_smart_switch(
-        cmd: str,
-        args: str,
-        manager: MultiUserServerManager,
-        user_manager: UserManager,
-        discord_id: str
-) -> str:
-    """
-    Smart switch control commands:
-    !sson <name> - Turn on a smart switch
-    !ssoff <name> - Turn off a smart switch
-    """
-    if not args:
-        return f"Usage: `!{cmd} <switch_name>`\nExample: `!{cmd} maingate`"
+# ── Router ────────────────────────────────────────────────────────────────────
 
-    switch_name = args.strip()
-
-    # Check user registration
-    if not discord_id or not user_manager.has_user(discord_id):
-        return "You need to register first."
-
-    # Get active server
-    active = manager.get_active_server_for_user(discord_id)
-    if not active:
-        return "No server connected. Use `!change <server>` to connect first."
-
-    # Get socket
-    socket = manager.get_socket_for_user(discord_id)
-    if not socket:
-        return "Not connected to server."
-
-    # Find the switch
-    server_key = f"{active['ip']}:{active['port']}"
-    full_key = f"{discord_id}_{server_key}_{switch_name}"
-
-    if full_key not in _switches:
-        return (
-            f"Switch `{switch_name}` not found on **{active.get('name', active['ip'])}**.\n"
-            f"Use `!switches` to see registered switches."
-        )
-
-    entity_id = _switches[full_key]
-
-    # Determine action
-    turn_on = (cmd == "sson")
-    action_text = "ON" if turn_on else "OFF"
-
-    try:
-        # Send the command to toggle the smart switch
-        result = await socket.turn_on_smart_switch(entity_id) if turn_on else await socket.turn_off_smart_switch(entity_id)
-
-        if isinstance(result, RustError):
-            return f"Error toggling switch: {result.reason}"
-
-        return f"Smart switch **{switch_name}** turned **{action_text}** ✓"
-
-    except Exception as e:
-        log.error(f"Error toggling smart switch: {e}")
-        return f"Failed to toggle switch: {str(e)}"
-
-
-def cmd_fragments(args: str) -> str:
-    """
-    !fragments [basic|advanced] - Show blueprint fragment information
-    """
-    if not args:
-        return get_blueprint_fragment_info()
-
-    fragment_type = args.strip().lower()
-    if fragment_type in ("basic", "advanced"):
-        return get_blueprint_fragment_info(fragment_type)
-
-    return "Usage: `!fragments` or `!fragments basic` or `!fragments advanced`"
-
-
-#  Main Router
 async def handle_query(
         query: str,
         manager: MultiUserServerManager,
         user_manager: UserManager,
         ctx=None,
-        discord_id: Optional[str] = None
-) -> str | tuple:
+        discord_id: Optional[str] = None,
+        source: str = "discord",
+):
     """
-    Main command router - MULTI-USER ONLY.
-    All commands use per-user credentials and connections.
+    Main command router. Returns str, discord.Embed, (caption, bytes) or None.
+    source="ingame" restricts to INGAME_COMMANDS.
     """
     parts = query.strip().split(None, 1)
+    if not parts:
+        return None
     cmd = parts[0].lower()
     args = parts[1].strip() if len(parts) > 1 else ""
 
-    # User registration commands
+    if source == "ingame" and cmd not in INGAME_COMMANDS:
+        return None
+
+    # Account
     if cmd == "register":
-        return await cmd_register(ctx, user_manager, args)
+        response = await cmd_register(ctx, user_manager, args)
+        if user_manager.has_user(str(ctx.author.id)) and isinstance(ctx.channel, discord.DMChannel):
+            manager.start_fcm_listener_for_user(str(ctx.author.id), restart=True)
+        return response
+    if cmd in ("settoken", "token"):
+        return await cmd_settoken(ctx, user_manager, args)
     if cmd == "whoami":
         return await cmd_whoami(ctx, user_manager)
     if cmd == "users":
         return await cmd_users(ctx, user_manager)
     if cmd == "unregister":
+        manager.stop_fcm_listener_for_user(str(ctx.author.id))
+        await manager.disconnect_user(str(ctx.author.id))
         return await cmd_unregister(ctx, user_manager)
 
-    # Meta / no-socket commands
-    if cmd in ("servers", "server"):
-        return cmd_servers(manager, user_manager, discord_id)
+    # No-socket commands
+    if cmd == "help":
+        return cmd_help(args)
     if cmd == "clear":
         return await cmd_clear(args, ctx)
-    if cmd == "change":
-        return await cmd_change_server(args, manager, user_manager, discord_id)
-    if cmd in ("removeserver", "delserver", "rmserver"):
-        return await cmd_remove_server(args, manager, user_manager, discord_id)
-    if cmd == "help":
-        return cmd_help()
     if cmd in ("timer", "timers"):
         return await cmd_timer(args)
-    if cmd in ("sson", "ssoff"):
-        return await cmd_smart_switch(cmd, args, manager, user_manager, discord_id)
-
     if cmd in ("fragments", "fragment", "bp"):
         return cmd_fragments(args)
-
-    # Smart item commands (separate from server pairing)
-    if cmd == "smartitems":
-        return await cmd_smart_items(manager, user_manager, discord_id)
-    if cmd == "addswitch":
-        return await cmd_add_switch(args, manager, user_manager, discord_id)
-    if cmd == "removeswitch":
-        return await cmd_remove_switch(args, manager, user_manager, discord_id)
-    if cmd == "switches":
-        return cmd_list_switches(manager, user_manager, discord_id)
-
-    # Info commands (vehicles, costs, etc.)
     if cmd in ("vehicles", "vehiclecosts"):
         return cmd_vehicle_costs()
     if cmd in ("carmodules", "modules"):
         return cmd_car_module_costs()
     if cmd == "price":
         return cmd_price(args)
+    info_cmds = {"craft": game_data.craft, "recycle": game_data.recycle, "research": game_data.research,
+                 "decay": game_data.decay, "upkeep": game_data.upkeep, "item": game_data.item_summary}
+    if cmd in info_cmds:
+        if not args:
+            hint = "  (for your TC's upkeep timer use `!tc`)" if cmd == "upkeep" else ""
+            return f"Usage: `!{cmd} <item>`  e.g. `!{cmd} ak`{hint}"
+        return info_cmds[cmd](args)
+    if cmd == "cctv":
+        return game_data.cctv(args)
 
-    # Commands needing a live socket
-    live_cmds = {
-        "status", "info",
-        "players", "online", "offline", "pop",
-        "time", "map", "team", "events", "wipe", "uptime",
-        "heli", "cargo", "chinook", "large", "small",
-        "afk", "alive", "leader",
-        "craft", "recycle", "research", "decay", "upkeep", "item", "cctv",
-    }
+    # Everything below needs a registered user
+    registered = discord_id and user_manager.has_user(discord_id)
+    account_cmds = {"servers", "server", "change", "connect", "use", "removeserver", "delserver",
+                    "rmserver", "devices", "smartitems", "switches", "alarms", "sms", "addswitch",
+                    "addalarm", "addsm", "removedevice", "rmdevice", "removeswitch", "deletesm",
+                    "removesm", "rename", "raidalarm"}
+    if (cmd in account_cmds or cmd in LIVE_COMMANDS) and not registered:
+        return ("**Not registered.**\nDM the bot `!register` with your `rustplus.config.json` "
+                "attached. Use `!help register` for details.")
 
-    if cmd in live_cmds:
-        # Check user registration
-        if not discord_id or not user_manager.has_user(discord_id):
-            return (
-                "**Not registered**\n"
-                "This command requires a Rust+ connection.\n\n"
-                "DM the bot with `!register <steam_id>` and attach your `rustplus.config.json` file."
-            )
-        # Get user's active server
-        active = manager.get_active_server_for_user(discord_id)
+    if cmd in ("servers", "server"):
+        return cmd_servers(manager, user_manager, discord_id)
+    if cmd in ("change", "connect", "use"):
+        return await cmd_change_server(args, manager, user_manager, discord_id)
+    if cmd in ("removeserver", "delserver", "rmserver"):
+        return await cmd_remove_server(args, manager, user_manager, discord_id)
+
+    active = manager.get_active_server_for_user(discord_id) if registered else None
+
+    if cmd in account_cmds:
         if not active:
-            return (
-                "No server connected.\n"
-                "This command requires an active Rust+ connection.\n\n"
-                "**To connect:**\n"
-                "1. Join any Rust server in-game\n"
-                "2. Press **ESC -> Rust+ -> Pair Server**\n"
-                "3. The bot will auto-connect to your server"
-            )
+            return _no_server_msg()
+        skey = active["key"]
+        if cmd in ("devices", "smartitems"):
+            return cmd_devices(discord_id, active)
+        if cmd == "switches":
+            return cmd_devices(discord_id, active, "switch")
+        if cmd == "alarms":
+            return cmd_devices(discord_id, active, "alarm")
+        if cmd == "sms":
+            return cmd_devices(discord_id, active, "storage")
+        if cmd in ("addswitch", "addalarm", "addsm"):
+            dtype = {"addswitch": "switch", "addalarm": "alarm", "addsm": "storage"}[cmd]
+            return cmd_add_device(discord_id, active, args, dtype, cmd)
+        if cmd in ("removedevice", "rmdevice", "removeswitch", "deletesm", "removesm"):
+            dtype = {"removeswitch": "switch", "deletesm": "storage", "removesm": "storage"}.get(cmd)
+            if not args:
+                return f"Usage: `!{cmd} <name>`"
+            return device_store.remove(discord_id, skey, args, dtype)[1]
+        if cmd == "rename":
+            p = args.split()
+            if len(p) != 2:
+                return "Usage: `!rename <old name> <new name>`"
+            return device_store.rename(discord_id, skey, p[0], p[1])[1]
+        if cmd == "raidalarm":
+            count = len(device_store.list(discord_id, skey, "alarm"))
+            return await cmd_raidalarm(args, discord_id, user_manager, count)
 
+    if cmd in LIVE_COMMANDS:
+        if not active:
+            return _no_server_msg()
         try:
-            await manager.ensure_connected_for_user(discord_id)
-            socket = manager.get_socket_for_user(discord_id)
-            return await _dispatch_live(cmd, args, socket, active)
+            socket = await manager.get_live_socket(discord_id)
+            active = manager.get_active_server_for_user(discord_id)
+            return await _dispatch_live(cmd, args, socket, active, discord_id, ctx)
+        except (ValueError, ConnectionError) as e:
+            return str(e)
         except Exception as e:
-            log.error(f"Live command error: {e}", exc_info=True)
-            return (
-                f"Couldn't reach Rust+ server: `{e}`\n"
-                "The server may be offline or App Port may be blocked."
-            )
+            log.error("Live command error: %s", e, exc_info=True)
+            return f"Couldn't reach the Rust+ server: `{e}`"
 
+    if source == "ingame":
+        return None
     return cmd_game_question(query)
 
 
-#  Meta Commands
-def cmd_servers(
-        manager: MultiUserServerManager,
-        user_manager: UserManager,
-        discord_id: str
-) -> str:
-    """List servers paired by this user"""
-    if not discord_id or not user_manager.has_user(discord_id):
-        return (
-            "You need to register first.\n"
-            "DM the bot with `!register` to get started."
-        )
+def _no_server_msg() -> str:
+    return ("No server paired yet.\n"
+            "1. Join a Rust server in-game\n"
+            "2. Press **ESC -> Rust+ -> Pair**\n"
+            "3. The bot connects automatically")
 
+
+# ── Server management ─────────────────────────────────────────────────────────
+
+def cmd_servers(manager: MultiUserServerManager, user_manager: UserManager, discord_id: str) -> str:
     servers = manager.list_servers_for_user(discord_id)
-    active = manager.get_active_server_for_user(discord_id)
-
     if not servers:
-        return (
-            "**No servers paired yet.**\n"
-            "Join any Rust server and press **ESC -> Rust+ -> Pair Server**."
-        )
+        return "**No servers paired yet.**\nJoin a Rust server and press **ESC -> Rust+ -> Pair**."
 
+    active = manager.get_active_server_for_user(discord_id)
     lines = []
     for i, s in enumerate(servers, 1):
-        is_active = active and s["ip"] == active["ip"] and s["port"] == active["port"]
-        tag = "`active`" if is_active else f"`{i}.`"
-        lines.append(f"{tag} **{s.get('name', s['ip'])}** `{s['ip']}:{s['port']}`")
-
+        tag = "`active`" if active and s["key"] == active["key"] else f"`{i}.`"
+        if s.get("relay_server_id"):
+            via = "relay"
+        else:
+            via = f"legacy `{s.get('ip')}:{s.get('port')}` - re-pair in-game"
+        lines.append(f"{tag} **{server_display_name(s)}** ({via})")
     return "**Your Paired Servers:**\n" + "\n".join(lines) + \
         "\n\nUse `!change <name or number>` to switch."
 
 
-async def cmd_change_server(
-        identifier: str,
-        manager: MultiUserServerManager,
-        user_manager: UserManager,
-        discord_id: str
-) -> str:
-    """Switch user's active server"""
+async def cmd_change_server(identifier: str, manager: MultiUserServerManager,
+                            user_manager: UserManager, discord_id: str) -> str:
     if not identifier:
-        return "Usage: `!change <server name or number>`"
-
-    if not discord_id or not user_manager.has_user(discord_id):
-        return "You need to register first. DM the bot with `!register`"
-
+        return "Usage: `!change <server name or number>` (see `!servers`)"
     try:
         server = await manager.switch_server_for_user(discord_id, identifier)
         if not server:
             return f"No server found matching `{identifier}`."
-        return f"Switched to **{server.get('name', server['ip'])}**"
-    except ValueError as e:
+        return f"Switched to **{server_display_name(server)}**"
+    except (ValueError, ConnectionError) as e:
         return str(e)
     except Exception as e:
         return f"Could not connect: `{e}`"
 
 
-async def cmd_remove_server(
-        identifier: str,
-        manager: MultiUserServerManager,
-        user_manager: UserManager,
-        discord_id: str
-) -> str:
-    """Remove a server from user's paired servers"""
+async def cmd_remove_server(identifier: str, manager: MultiUserServerManager,
+                            user_manager: UserManager, discord_id: str) -> str:
     if not identifier:
-        return (
-            "Usage: `!removeserver <server name or number>`\n"
-            "Example: `!removeserver 2` or `!removeserver Rustoria`"
-        )
-
-    if not discord_id or not user_manager.has_user(discord_id):
-        return "You need to register first."
-
-    # Capture active server key BEFORE removal so we can compare afterward
-    active_before = manager.get_active_server_for_user(discord_id)
-    active_key_before = (
-        f"{active_before['ip']}:{active_before['port']}" if active_before else None
-    )
-
+        return "Usage: `!removeserver <server name or number>`"
+    active = manager.get_active_server_for_user(discord_id)
+    target = user_manager.find_user_server(discord_id, identifier)
     success, message = user_manager.remove_user_server(discord_id, identifier)
-
-    if success:
-        # Check whether the server that was active is still in the paired list.
-        # This works regardless of whether the user removed by name or by index.
-        remaining_keys = {
-            f"{s['ip']}:{s['port']}"
-            for s in manager.list_servers_for_user(discord_id)
-        }
-
-        if active_key_before and active_key_before not in remaining_keys:
-            # The active server was the one removed - tear down the connection
-            if discord_id in manager._active_sockets:
-                try:
-                    await manager._active_sockets[discord_id].disconnect()
-                except Exception:
-                    pass
-                del manager._active_sockets[discord_id]
-            if discord_id in manager._active_servers:
-                del manager._active_servers[discord_id]
-
-            message += "\n\nServer was active - disconnected. Use `!servers` to connect to another."
-
+    if success and active and target and target["key"] == active["key"]:
+        await manager.disconnect_user(discord_id)
+        message += "\n\nThat server was active - disconnected. Use `!servers` to pick another."
     return message
 
 
-def cmd_help() -> str:
-    return (
-        "**Rust+ Companion Bot** - prefix: `!`\n\n"
-        "**Server Management:**\n"
-        "`servers` - `switch <n or #>` - `removeserver <n or #>`\n"
-        "`register <steam_id>` + attach rustplus.config.json (DM only)\n"
-        "`whoami` - `unregister`\n\n"
-        "**Server Info:**\n"
-        "`status` - `players` - `pop` - `time` - `map` - `wipe` - `uptime`\n\n"
-        "**Team:**\n"
-        "`team` - `online` - `offline` - `afk` - `alive [name]` - `leader [name]`\n\n"
-        "**Events:**\n"
-        "`events` - `heli` - `cargo` - `chinook` - `large` - `small`\n\n"
-        "**Smart Items:** (separate from server pairing)\n"
-        "`smartitems` - `addswitch <n> <id>` - `removeswitch <n>`\n"
-        "`sson <n>` - `ssoff <n>` - `switches`\n\n"
-        "**Costs & Info:**\n"
-        "`vehicles` - `carmodules` - `price <item>`\n\n"
-        "**Utilities:**\n"
-        "`timer add <time> <label>` - `timer remove <id>` - `timers`\n"
-        "`clear [amount]` - `clear all`\n\n"
-        "**Game Info:**\n"
-        "`craft <item>` - `recycle <item>` - `research <item>`\n"
-        "`decay <item>` - `upkeep <item>` - `item <n>` - `cctv <monument>`\n\n"
-        "**Q&A:** Ask any Rust question!"
-    )
+# ── Help ──────────────────────────────────────────────────────────────────────
 
-
-def _resolve_switch(identifier: str) -> int | None:
-    """Resolve a switch name or numeric ID to an entity_id int."""
-    if identifier.isdigit():
-        return int(identifier)
-    key = identifier.lower()
-    for k, v in _switches.items():
-        if key == k.lower() or key in k.lower():
-            return int(v)
-    return None
-
-
-# New Smart Item Management Commands
-async def cmd_smart_items(
-        manager: MultiUserServerManager,
-        user_manager: UserManager,
-        discord_id: str
-) -> str:
-    """
-    Show all smart items (switches, alarms, etc.) paired to the current server.
-    Separate from server pairing - this is for in-game controllable devices.
-    """
-    if not discord_id or not user_manager.has_user(discord_id):
-        return "You need to register first."
-
-    active = manager.get_active_server_for_user(discord_id)
-    if not active:
-        return "No server connected. Use `!change <server>` to connect to a server first."
-
-    server_key = f"{active['ip']}:{active['port']}"
-    user_switches = {k: v for k, v in _switches.items() if k.startswith(f"{discord_id}_{server_key}_")}
-
-    if not user_switches:
+def cmd_help(topic: str = "") -> str:
+    topic = topic.lower().strip()
+    if topic in ("register", "setup", "token"):
         return (
-            f"**Smart Items on {active.get('name', active['ip'])}**\n"
-            "No smart items paired yet.\n\n"
-            "Use `!addswitch <name> <entity_id>` to add a smart switch.\n"
-            "Get entity IDs from the Rust+ app when pairing devices."
+            "**Setup**\n"
+            "1. Run `pair.bat` (Windows) or `npx @liamcottle/rustplus.js fcm-register` and log in with Steam\n"
+            "2. DM the bot `!register` and attach the generated `rustplus.config.json`\n"
+            "3. In-game: **ESC -> Rust+ -> Pair** on a server - the bot connects automatically\n"
+            "4. Pair smart devices in-game (hold E on the device -> Pair) - they appear in `!devices`\n\n"
+            "The Rust+ auth token in that file lasts ~14 days. The bot DMs you before it expires; "
+            "just repeat steps 1-2 (servers and devices are kept)."
         )
-
-    lines = []
-    for full_key, entity_id in user_switches.items():
-        # Extract just the name part (after discord_id_server_key_)
-        name = full_key.split('_', 3)[-1] if '_' in full_key else full_key
-        lines.append(f"`{name}` - Entity ID: `{entity_id}`")
-
     return (
-            f"**Smart Items on {active.get('name', active['ip'])}**\n" +
-            "\n".join(lines) +
-            "\n\nControl with: `!sson <name>` / `!ssoff <name>`"
+        "**Rust+ Companion Bot** - prefix `!`  (`!help register` for setup)\n\n"
+        "**Account:** `register` (DM) - `settoken` (DM) - `whoami` - `unregister`\n"
+        "**Servers:** `servers` - `change <name|#>` - `removeserver <name|#>`\n"
+        "**Server:** `status` - `pop` - `time` - `map` - `wipe` - `uptime` - `say <msg>`\n"
+        "**Team:** `team` - `online` - `offline` - `afk` - `alive [name]` - `leader [name]` - `deaths [name]`\n"
+        "**Events:** `events` - `heli` - `cargo` - `chinook` - `large` - `small` - `vendor`\n"
+        "**Devices:** `devices` - `sson|ssoff|sstoggle <name>` - `ss <name>` - `rename <old> <new>` - "
+        "`removedevice <name>`\n"
+        "   add manually: `addswitch|addalarm|addsm <name> <entity_id>`\n"
+        "**Storage / TC:** `sms` - `viewsm <name>` - `tc [name]` (upkeep left)\n"
+        "**Raid alarm:** `raidalarm [on|off|status]` (uses paired Smart Alarms)\n"
+        "**Timers:** `timer add 15m <text>` - `timer remove <id>` - `timers`\n"
+        "**Info:** `craft` - `recycle` - `research` - `decay` - `upkeep` - `item` - `cctv` - "
+        "`vehicles` - `carmodules` - `price` - `fragments`\n"
+        "**Utility:** `clear [n|all]`\n\n"
+        "In-game team chat: `!pop` `!time` `!events` `!heli` `!cargo` `!large` `!small` `!vendor` "
+        "`!online` `!afk` `!deaths` `!sson/ssoff <name>` `!tc` `!timer`"
     )
 
 
-async def cmd_add_switch(
-        args: str,
-        manager: MultiUserServerManager,
-        user_manager: UserManager,
-        discord_id: str
-) -> str:
-    """
-    !addswitch <name> <entity_id>
-    Add a smart switch to the current server.
-    """
+# ── Devices ───────────────────────────────────────────────────────────────────
+
+def cmd_devices(discord_id: str, active: dict, dtype: Optional[str] = None) -> str:
+    devices = device_store.list(discord_id, active["key"], dtype)
+    label = TYPE_LABELS.get(dtype, "Device") + "s" if dtype else "Smart Devices"
+    if not devices:
+        return (f"**{label} on {server_display_name(active)}**\nNone yet.\n\n"
+                "Pair a device in-game (hold **E** on it -> **Pair**) and it is added automatically, "
+                "or add it manually with `!addswitch|!addalarm|!addsm <name> <entity_id>`.")
+    lines = [f"`{d['name']}` - {TYPE_LABELS.get(d['type'], d['type'])} (`{d['entity_id']}`)"
+             for d in devices]
+    return f"**{label} on {server_display_name(active)}**\n" + "\n".join(lines)
+
+
+def cmd_add_device(discord_id: str, active: dict, args: str, dtype: str, cmd: str) -> str:
+    parts = args.split()
+    if len(parts) != 2 or not parts[1].lstrip("-").isdigit():
+        return f"Usage: `!{cmd} <name> <entity_id>`\nTip: pairing in-game adds devices automatically."
+    ok, msg, _ = device_store.add(discord_id, active["key"], parts[0], int(parts[1]), dtype)
+    return msg
+
+
+def _find_device(discord_id: str, active: dict, name: str, dtype: str):
+    dev = device_store.get(discord_id, active["key"], name, dtype)
+    if dev:
+        return dev, None
+    names = ", ".join(f"`{d['name']}`" for d in device_store.list(discord_id, active["key"], dtype))
+    return None, (f"No {TYPE_LABELS[dtype].lower()} called `{name}` on **{server_display_name(active)}**."
+                  + (f"\nKnown: {names}" if names else ""))
+
+
+async def _cmd_switch(cmd: str, args: str, socket, active: dict, discord_id: str) -> str:
     if not args:
-        return (
-            "Usage: `!addswitch <name> <entity_id>`\n"
-            "Example: `!addswitch maingate 12345678`\n\n"
-            "Get entity IDs from Rust+ app when pairing devices."
-        )
+        return f"Usage: `!{cmd} <switch name>` (see `!switches`)"
+    dev, err = _find_device(discord_id, active, args, "switch")
+    if err:
+        return err
+    eid = int(dev["entity_id"])
+    info = await socket.get_entity_info(eid)
+    if isinstance(info, RustError):
+        return (f"Could not reach switch **{dev['name']}**: `{info.reason}` "
+                "(destroyed, unpowered or not paired with your account?)")
+    if cmd == "ss":
+        return f"Switch **{dev['name']}** is **{'ON' if info.value else 'OFF'}**"
+    target = {"sson": True, "ssoff": False}.get(cmd, not info.value)
+    await socket.set_entity_value(eid, target)
+    return f"Switch **{dev['name']}** turned **{'ON' if target else 'OFF'}**"
 
-    parts = args.split(None, 1)
-    if len(parts) != 2:
-        return "Usage: `!addswitch <name> <entity_id>`"
 
-    name, entity_id_str = parts
-
-    # Validate entity ID
+async def _cmd_view_storage(args: str, socket, active: dict, discord_id: str):
+    monitors = device_store.list(discord_id, active["key"], "storage")
+    if not args:
+        if not monitors:
+            return cmd_devices(discord_id, active, "storage")
+        if len(monitors) > 1:
+            return "Which one? " + ", ".join(f"`{m['name']}`" for m in monitors) + " - `!viewsm <name>`"
+        dev = monitors[0]
+    else:
+        dev, err = _find_device(discord_id, active, args, "storage")
+        if err:
+            return err
     try:
-        entity_id = int(entity_id_str)
-    except ValueError:
-        return f"Invalid entity ID: `{entity_id_str}`. Must be a number."
-
-    if not discord_id or not user_manager.has_user(discord_id):
-        return "You need to register first."
-
-    active = manager.get_active_server_for_user(discord_id)
-    if not active:
-        return "No server connected. Use `!change <server>` to connect first."
-
-    # Store with user and server prefix to keep switches separate
-    server_key = f"{active['ip']}:{active['port']}"
-    full_key = f"{discord_id}_{server_key}_{name}"
-
-    _switches[full_key] = entity_id
-    _save_switches(_switches)
-
-    return (
-        f"Smart switch **{name}** added to **{active.get('name', active['ip'])}**.\n"
-        f"Entity ID: `{entity_id}`\n\n"
-        f"Control it with: `!sson {name}` / `!ssoff {name}`"
-    )
+        data = await read_storage(socket, dev["entity_id"])
+    except RuntimeError as e:
+        return f"Could not read **{dev['name']}**: `{e}`"
+    device_store.update(discord_id, active["key"], dev["name"], last_items=data["items"])
+    return format_storage_embed(dev["name"], dev["entity_id"], data, server_display_name(active))
 
 
-async def cmd_remove_switch(
-        args: str,
-        manager: MultiUserServerManager,
-        user_manager: UserManager,
-        discord_id: str
-) -> str:
-    """
-    !removeswitch <name>
-    Remove a smart switch from the current server.
-    """
-    if not args:
-        return "Usage: `!removeswitch <name>`"
-
-    name = args.strip()
-
-    if not discord_id or not user_manager.has_user(discord_id):
-        return "You need to register first."
-
-    active = manager.get_active_server_for_user(discord_id)
-    if not active:
-        return "No server connected."
-
-    server_key = f"{active['ip']}:{active['port']}"
-    full_key = f"{discord_id}_{server_key}_{name}"
-
-    if full_key not in _switches:
-        return f"Switch `{name}` not found on this server."
-
-    del _switches[full_key]
-    _save_switches(_switches)
-
-    return f"Smart switch **{name}** removed from **{active.get('name', active['ip'])}**."
-
-
-def cmd_list_switches(
-        manager: MultiUserServerManager,
-        user_manager: UserManager,
-        discord_id: str
-) -> str:
-    """
-    !switches
-    List all switches across all servers for this user.
-    """
-    if not discord_id or not user_manager.has_user(discord_id):
-        return "You need to register first."
-
-    user_switches = {k: v for k, v in _switches.items() if k.startswith(f"{discord_id}_")}
-
-    if not user_switches:
-        return (
-            "No smart switches registered yet.\n"
-            "Use `!addswitch <name> <entity_id>` to add one."
-        )
-
-    # Group by server
-    by_server = {}
-    for full_key, entity_id in user_switches.items():
-        parts = full_key.split('_', 3)
-        if len(parts) >= 3:
-            server_key = parts[1]  # IP:Port
-            name = parts[3] if len(parts) > 3 else full_key
-            if server_key not in by_server:
-                by_server[server_key] = []
-            by_server[server_key].append((name, entity_id))
-
+async def _cmd_tc(args: str, socket, active: dict, discord_id: str) -> str:
+    monitors = device_store.list(discord_id, active["key"], "storage")
+    if args:
+        dev, err = _find_device(discord_id, active, args, "storage")
+        if err:
+            return err
+        monitors = [dev]
+    if not monitors:
+        return ("No storage monitors paired. Put a **Storage Monitor** on your Tool Cupboard, "
+                "pair it in-game, then use `!tc`.")
     lines = []
-    for server_key, switches in by_server.items():
-        lines.append(f"\n**{server_key}:**")
-        for name, entity_id in switches:
-            lines.append(f"  `{name}` - Entity ID: `{entity_id}`")
+    for dev in monitors:
+        try:
+            data = await read_storage(socket, dev["entity_id"])
+        except RuntimeError as e:
+            lines.append(f"> **{dev['name']}**: unreachable (`{e}`)")
+            continue
+        if data["is_tc"] or args:
+            lines.append(f"> **{dev['name']}**: {fmt_upkeep(data['upkeep_secs']) if data['is_tc'] else 'not a TC'}")
+    if not lines:
+        return "None of your storage monitors are attached to a Tool Cupboard."
+    return f"**Tool Cupboard upkeep - {server_display_name(active)}**\n" + "\n".join(lines)
 
-    return "**Your Smart Switches:**" + "\n".join(lines)
+
+# ── Info commands ─────────────────────────────────────────────────────────────
+
+def cmd_fragments(args: str) -> str:
+    t = args.strip().lower()
+    if t in ("basic", "advanced"):
+        return get_blueprint_fragment_info(t)
+    if not t:
+        return get_blueprint_fragment_info()
+    return "Usage: `!fragments [basic|advanced]`"
 
 
-# Info Commands (Vehicle/Module Costs)
 def cmd_vehicle_costs() -> str:
-    """Show all vehicle costs (boats and helicopters)"""
-    return (
-            "**Vehicle Costs**\n\n" +
-            get_all_vehicle_costs() +
-            "\n\nUse `!price <vehicle>` for specific details."
-    )
+    decay = game_data.vehicle_decay()
+    return ("**Vehicle Vendors**\n" + get_all_vehicle_costs() +
+            ("\n\n" + decay if decay else "") + "\n\nUse `!price <vehicle>` for details.")
 
 
 def cmd_car_module_costs() -> str:
-    """Show car module costs from electrical branch down"""
-    return (
-            "**Modular Car Components (Electrical Branch Down)**\n\n" +
-            get_all_car_module_costs() +
-            "\n\nAll modules cost to branch down at Level 2 Workbench."
-    )
+    return game_data.car_modules()
 
 
 def cmd_price(args: str) -> str:
-    """
-    !price <item>
-    Get specific price/cost information for vehicles or car modules.
-    """
     if not args:
-        return (
-            "Usage: `!price <item>`\n"
-            "Examples: `!price minicopter`, `!price camper module`, `!price rhib`"
-        )
-
-    # Try vehicle first
+        return "Usage: `!price <item>` e.g. `!price minicopter`, `!price rhib`"
     vehicle = get_vehicle_cost(args)
     if vehicle:
-        msg = f"**{vehicle['name']}**\n"
-        msg += f"> Cost: **{vehicle['scrap']} scrap**\n"
-        msg += f"> Location: {vehicle['location']}"
-        if 'note' in vehicle:
+        msg = f"**{vehicle['name']}**\n> Cost: **{vehicle['scrap']} scrap**\n> Where: {vehicle['location']}"
+        if "note" in vehicle:
             msg += f"\n> Note: {vehicle['note']}"
         return msg
-
-    # Try car module
-    module = get_car_module_cost(args)
-    if module:
-        msg = f"**{module['name']}**\n"
-        msg += f"> Branch Down Cost: **{module['scrap']} scrap**\n"
-        msg += f"> Workbench: {module['workbench']}"
-        if 'storage' in module:
-            msg += f"\n> Storage: {module['storage']}"
-        if 'features' in module:
-            msg += f"\n> Features: {', '.join(module['features'])}"
-        return msg
-
-    # Try searching in info database
     results = search_info(args)
     if results:
-        msg_parts = []
-        for result in results[:3]:  # Limit to 3 results
-            if result['type'] == 'vehicle':
-                v = result['data']
-                msg_parts.append(f"**{v['name']}**: {v['scrap']} scrap at {v['location']}")
-            elif result['type'] == 'car_module':
-                m = result['data']
-                msg_parts.append(f"**{m['name']}**: {m['scrap']} scrap (Branch down)")
-            elif result['type'] == 'qa':
-                qa = result['data']
-                msg_parts.append(f"**{qa['question']}**\n> {qa['answer']}")
-        return "\n\n".join(msg_parts)
-
-    return f"No price information found for `{args}`.\nTry: `!vehicles` or `!carmodules`"
+        out = []
+        for r in results[:3]:
+            d = r["data"]
+            if r["type"] == "vehicle":
+                out.append(f"**{d['name']}**: {d['scrap']} scrap at {d['location']}")
+            elif r["type"] == "qa":
+                out.append(f"**{d['question']}**\n> {d['answer']}")
+        return "\n\n".join(out)
+    return f"No price information found for `{args}`. Try `!vehicles`."
 
 
-#  Live Command Dispatcher
-async def _dispatch_live(cmd: str, args: str, socket, active: dict) -> str | tuple | discord.Embed:
-    name = active.get("name", active["ip"])
+# ── Live dispatcher ───────────────────────────────────────────────────────────
 
-    if cmd in ("status", "info"):   return await _cmd_status(socket, active)
-    if cmd in ("players", "pop"):   return await _cmd_players(socket, name)
-    if cmd == "online":             return await _cmd_online(socket)
-    if cmd == "offline":            return await _cmd_offline(socket)
-    if cmd == "afk":                return await _cmd_afk(socket)
-    if cmd == "alive":              return await _cmd_alive(socket, args)
-    if cmd == "leader":             return await _cmd_leader(socket, args)
-    if cmd == "time":               return await _cmd_time(socket, name)
-    if cmd == "map":                return await _cmd_map(socket, active)
-    if cmd == "team":               return await _cmd_team(socket)
-    if cmd == "events":             return await _cmd_events(socket, name)
-    if cmd == "wipe":               return await _cmd_wipe(socket, name)
-    if cmd == "uptime":             return await _cmd_uptime(socket, name)
-    if cmd == "heli":               return await _cmd_heli(socket, name)
-    if cmd == "cargo":              return await _cmd_cargo(socket, name)
-    if cmd == "chinook":            return await _cmd_chinook(socket, name)
-    if cmd == "large":              return await _cmd_large(socket, name)
-    if cmd == "small":              return await _cmd_small(socket, name)
-    if cmd == "craft":              return _cmd_craft(args)
-    if cmd == "recycle":            return _cmd_recycle(args)
-    if cmd == "research":           return _cmd_research(args)
-    if cmd == "decay":              return _cmd_decay(args)
-    if cmd == "upkeep":             return _cmd_upkeep_item(args)
-    if cmd == "item":               return _cmd_item(args)
-    if cmd == "cctv":               return _cmd_cctv(args)
-    return "Unknown command."
+async def _dispatch_live(cmd: str, args: str, socket, active: dict, discord_id: str, ctx):
+    name = server_display_name(active)
+    skey = active["key"]
 
-async def _cmd_status(socket, active: dict) -> discord.Embed:
-    """Get server status - returns rich embed"""
-    try:
-        embed = await build_server_status_embed(active, socket, user_info=None)
-        return embed
-    except Exception as e:
-        log.error(f"Status command error: {e}")
-        embed = discord.Embed(
-            title=f" {active.get('name', active['ip'])}",
-            description=f"Error fetching status: {str(e)[:100]}",
-            color=0xFFA500
-        )
-        return embed
+    if cmd in ("status", "info"):
+        user = None
+        markers = await socket.get_markers()
+        return await build_server_status_embed(active, socket, user,
+                                               None if isinstance(markers, RustError) else markers)
+    if cmd in ("players", "pop"):
+        return await _cmd_players(socket, name)
+    if cmd == "time":
+        return await _cmd_time(socket, name, skey)
+    if cmd == "wipe":
+        return await _cmd_wipe(socket, name)
+    if cmd == "uptime":
+        return await _cmd_uptime(socket, name)
+    if cmd == "map":
+        return await _cmd_map(socket, active)
+    if cmd == "say":
+        if not args:
+            return "Usage: `!say <message>`"
+        sender = ctx.author.display_name if ctx else "Discord"
+        await socket.send_team_message(f"[{sender}] {args}"[:256])
+        return "Sent to team chat."
+
+    if cmd in ("team", "online", "offline", "afk", "alive", "leader", "deaths", "cleardeaths"):
+        if cmd == "cleardeaths":
+            return death_tracker.clear_history(skey)[1]
+        if cmd == "deaths":
+            return format_death_history_embed(death_tracker.get_recent_deaths(skey, 10, args or None), name)
+        team = await socket.get_team_info()
+        if isinstance(team, RustError):
+            return f"Error: {team.reason}"
+        size = (await map_cache.get(skey, socket))["size"]
+        team_activity.update(skey, team)
+        if cmd == "team":
+            return _cmd_team(team, size)
+        if cmd == "online":
+            return _cmd_online(team, size)
+        if cmd == "offline":
+            return _cmd_offline(team)
+        if cmd == "afk":
+            return _cmd_afk(team, skey)
+        if cmd == "alive":
+            return _cmd_alive(team, args, size)
+        if cmd == "leader":
+            return await _cmd_leader(socket, team, args, ctx, discord_id)
+
+    if cmd in ("events", "heli", "cargo", "chinook", "large", "small", "vendor"):
+        markers = await socket.get_markers()
+        if isinstance(markers, RustError):
+            return f"Error: {markers.reason}"
+        map_data = await map_cache.get(skey, socket)
+        event_tracker.observe(skey, markers)
+        if cmd == "events":
+            return _cmd_events(markers, map_data, skey, name)
+        if cmd in ("large", "small"):
+            return _cmd_oil_rig(LARGE_RIG if cmd == "large" else SMALL_RIG, markers, map_data, skey, name)
+        mtype = {"heli": PATROL_HELI, "cargo": CARGO_SHIP, "chinook": CH47,
+                 "vendor": TRAVELLING_VENDOR}[cmd]
+        return _cmd_single_event(mtype, markers, map_data, skey, name)
+
+    if cmd in ("sson", "ssoff", "sstoggle", "ss"):
+        return await _cmd_switch(cmd, args, socket, active, discord_id)
+    if cmd in ("viewsm", "storage", "sm"):
+        return await _cmd_view_storage(args, socket, active, discord_id)
+    if cmd == "tc":
+        return await _cmd_tc(args, socket, active, discord_id)
+
+    return None
+
+
+# ── Server info ───────────────────────────────────────────────────────────────
 
 async def _cmd_players(socket, name: str) -> str:
     info = await socket.get_info()
@@ -788,475 +563,238 @@ async def _cmd_wipe(socket, name: str) -> str:
     info = await socket.get_info()
     if isinstance(info, RustError):
         return f"Error: {info.reason}"
-    elapsed = _fmt_elapsed(int(_time_module.time()) - info.wipe_time) if info.wipe_time else "Unknown"
+    if not info.wipe_time:
+        return f"**{name}** - wipe time unknown"
+    elapsed = _fmt_elapsed(int(_time_module.time()) - info.wipe_time)
     return f"**{name}** - Last wipe: **{_fmt_ts(info.wipe_time)}** ({elapsed} ago)"
 
 
-def _cmd_uptime(name: str) -> str:
-    elapsed = _fmt_elapsed(int(_time_module.time() - _BOT_START_TIME))
-    return f"**Uptime**\n> Bot: {elapsed}\n> Server: `{name}`"
+async def _cmd_uptime(socket, name: str) -> str:
+    bot_up = _fmt_elapsed(int(_time_module.time() - _BOT_START_TIME))
+    info = await socket.get_info()
+    if isinstance(info, RustError) or not info.wipe_time:
+        server_line = "unknown"
+    else:
+        server_line = f"{_fmt_elapsed(int(_time_module.time()) - info.wipe_time)} since wipe"
+    return f"**Uptime**\n> Bot: {bot_up}\n> Server ({name}): {server_line}"
 
 
-async def _cmd_time(socket, name: str) -> str:
+async def _cmd_time(socket, name: str, skey: str) -> str:
     t = await socket.get_time()
     if isinstance(t, RustError):
         return f"Error: {t.reason}"
-    now_f = _parse_time_to_float(t.time)
-    sunrise = _parse_time_to_float(t.sunrise)
-    sunset = _parse_time_to_float(t.sunset)
-    is_day = sunrise <= now_f < sunset
-    till_change = _time_till(now_f, sunset if is_day else sunrise)
-    phase = f"Till night: {till_change}" if is_day else f"Till day: {till_change}"
+    time_tracker.update(skey, t)
+    is_day, secs = time_tracker.seconds_until_change(skey, t)
     return (
         f"**{name} - In-Game Time**\n"
-        f"> **Now:** {_fmt_time(t.time)}\n"
-        f"> **Sunrise:** {_fmt_time(t.sunrise)}  |  **Sunset:** {_fmt_time(t.sunset)}\n"
-        f"> {phase}"
+        f"> **Now:** {_fmt_time_val(t.raw_time)} ({'day' if is_day else 'night'})\n"
+        f"> **Sunrise:** {_fmt_time_val(t.sunrise)}  |  **Sunset:** {_fmt_time_val(t.sunset)}\n"
+        f"> {'Night' if is_day else 'Day'} in ~**{fmt_secs(secs)}**"
     )
 
 
-async def _cmd_map(socket, active: dict) -> str | tuple[str, bytes]:
-    """Fetches the map JPEG and returns (caption_text, jpeg_bytes)."""
+async def _cmd_map(socket, active: dict):
     info = await socket.get_info()
     if isinstance(info, RustError):
         return f"Error: {info.reason}"
-
-    name = active.get("name", active["ip"])
+    name = server_display_name(active)
     url = f"https://rustmaps.com/map/{info.size}_{info.seed}"
-
+    caption = (f"**{name}**\n"
+               f"> **Seed:** `{info.seed}`  |  **Size:** {info.size}  |  **Map:** {info.map}\n"
+               f"> [View on RustMaps](<{url}>)")
     try:
-        map_obj = await socket.get_map(add_icons=True, add_events=True, add_vending_machines=False)
-        img = map_obj.jpg_image
-        if hasattr(img, "save"):
-            buf = io.BytesIO()
-            img.save(buf, format="JPEG")
-            img_bytes = buf.getvalue()
-        else:
-            img_bytes = bytes(img)
-
-        caption = (
-            f"**{name}**\n"
-            f"> **Seed:** `{info.seed}`  |  **Size:** {info.size}  |  **Map:** {info.map}\n"
-            f"> [View on RustMaps]({url})"
-        )
-        return (caption, img_bytes)
+        img = await socket.get_map(add_icons=True, add_events=True,
+                                   add_vending_machines=True, add_grid=True)
+        if isinstance(img, RustError):
+            raise RuntimeError(img.reason)
+        buf = io.BytesIO()
+        img.convert("RGB").save(buf, format="JPEG", quality=85)
+        return caption, buf.getvalue()
     except Exception as e:
-        log.warning(f"Map image fetch failed: {e} - falling back to text")
-        return (
-            f"**{name}**\n"
-            f"> **Map:** {info.map}  |  **Seed:** `{info.seed}`  |  **Size:** {info.size}\n"
-            f"> [View on RustMaps]({url})"
-        )
+        log.warning("Map image failed: %s", e)
+        return caption
 
 
-#  Team Commands
-async def _cmd_team(socket) -> str:
-    team = await socket.get_team_info()
-    if isinstance(team, RustError):
-        return f"Error: {team.reason}"
+# ── Team ──────────────────────────────────────────────────────────────────────
+
+def _member_line(m, size: int) -> str:
+    where = describe_position(m.x, m.y, size)
+    state = "Online" if m.is_online else "Offline"
+    if not m.is_alive:
+        state += ", **dead**"
+    return f"> **{m.name}** - {state} @ {where}"
+
+
+def _cmd_team(team, size: int) -> str:
     if not team.members:
         return "No team members found. Are you in a team in-game?"
-    lines = []
-    for m in team.members:
-        status = "Online" if m.is_online else "Offline"
-        alive = "" if m.is_alive else " [Dead]"
-        lines.append(f"> **{m.name}** - {status}{alive}")
-    return f"**Team ({len(team.members)} members)**\n" + "\n".join(lines)
+    leader = next((m.name for m in team.members if m.steam_id == team.leader_steam_id), None)
+    head = f"**Team ({len(team.members)} members)**" + (f" - leader: {leader}" if leader else "")
+    return head + "\n" + "\n".join(_member_line(m, size) for m in team.members)
 
 
-async def _cmd_online(socket) -> str:
-    team = await socket.get_team_info()
-    if isinstance(team, RustError):
-        return f"Error: {team.reason}"
+def _cmd_online(team, size: int) -> str:
     online = [m for m in team.members if m.is_online]
     if not online:
         return "No team members currently online."
-    return "**Online**\n" + "\n".join(f"> **{m.name}**" for m in online)
+    return "**Online**\n" + "\n".join(_member_line(m, size) for m in online)
 
 
-async def _cmd_offline(socket) -> str:
-    team = await socket.get_team_info()
-    if isinstance(team, RustError):
-        return f"Error: {team.reason}"
+def _cmd_offline(team) -> str:
     offline = [m for m in team.members if not m.is_online]
     if not offline:
         return "All team members are online."
     return "**Offline**\n" + "\n".join(f"> **{m.name}**" for m in offline)
 
 
-async def _cmd_afk(socket) -> str:
-    team = await socket.get_team_info()
-    if isinstance(team, RustError):
-        return f"Error: {team.reason}"
+def _cmd_afk(team, skey: str) -> str:
     online = [m for m in team.members if m.is_online]
     if not online:
         return "No team members online."
-    return (
-            "**Online Team Members**\n"
-            + "\n".join(f"> **{m.name}**" for m in online)
-            + "\n_AFK detection requires position history - not available via Rust+ API._"
-    )
+    if not team_activity.has_data(skey):
+        return "Collecting movement data - try again in a few minutes."
+    lines = []
+    for m in online:
+        idle = team_activity.idle_seconds(skey, m.steam_id) or 0
+        if idle >= 300:
+            lines.append(f"> **{m.name}** - idle {fmt_secs(idle)}")
+    return "**AFK (no movement for 5+ min)**\n" + "\n".join(lines) if lines else "Nobody is AFK."
 
 
-async def _cmd_alive(socket, args: str) -> str:
-    team = await socket.get_team_info()
-    if isinstance(team, RustError):
-        return f"Error: {team.reason}"
+def _cmd_alive(team, args: str, size: int) -> str:
+    now = int(_time_module.time())
+    members = team.members
     if args:
-        match = next((m for m in team.members if args.lower() in m.name.lower()), None)
-        if not match:
+        members = [m for m in members if args.lower() in m.name.lower()]
+        if not members:
             return f"No team member found matching `{args}`."
-        return f"**{match.name}** - {'Alive' if match.is_alive else 'Dead'}"
-    alive = [m for m in team.members if m.is_alive]
-    dead = [m for m in team.members if not m.is_alive]
-    lines = [f"> **{m.name}** - Alive" for m in alive] + \
-            [f"> **{m.name}** - Dead" for m in dead]
-    return f"**Team Status ({len(alive)}/{len(team.members)} alive)**\n" + "\n".join(lines)
+    lines = []
+    for m in members:
+        if m.is_alive:
+            since = f" for {_fmt_elapsed(now - m.spawn_time)}" if m.spawn_time else ""
+            lines.append(f"> **{m.name}** - alive{since}")
+        else:
+            ago = f" {_fmt_elapsed(now - m.death_time)} ago" if m.death_time else ""
+            lines.append(f"> **{m.name}** - dead{ago} @ {describe_position(m.x, m.y, size)}")
+    alive = sum(1 for m in team.members if m.is_alive)
+    return f"**Team Status ({alive}/{len(team.members)} alive)**\n" + "\n".join(lines)
 
 
-async def _cmd_leader(socket, args: str) -> str:
-    """
-    !leader           " promote self
-    !leader <name>    " promote teammate by name
-    """
-    team = await socket.get_team_info()
-    if isinstance(team, RustError):
-        return f"Error: {team.reason}"
-
-    if args:
-        match = next((m for m in team.members if args.lower() in m.name.lower()), None)
-        if not match:
-            return f"No team member found matching `{args}`."
-        target = match
-    else:
-        target = next((m for m in team.members if m.is_online), None)
-        if not target:
-            return "No online team members found."
-
+async def _cmd_leader(socket, team, args: str, ctx, discord_id: str) -> str:
+    if not args:
+        leader = next((m.name for m in team.members if m.steam_id == team.leader_steam_id), "unknown")
+        return f"Team leader: **{leader}**\nUse `!leader <name>` to transfer leadership."
+    match = next((m for m in team.members if args.lower() in m.name.lower()), None)
+    if not match:
+        return f"No team member found matching `{args}`."
     try:
-        result = await socket.promote_to_team_leader(target.steam_id)
+        result = await socket.promote_to_team_leader(match.steam_id)
         if isinstance(result, RustError):
-            return f"Error: {result.reason}"
-        return f"**{target.name}** has been given team leadership."
+            return f"Error: {result.reason} (only the current leader can transfer leadership)"
+        return f"**{match.name}** is now team leader."
     except Exception as e:
         return f"Could not transfer leadership: `{e}`"
 
 
-#  Event Commands
-async def _cmd_events(socket, name: str) -> str:
-    markers = await socket.get_markers()
-    if isinstance(markers, RustError):
-        return f"Error: {markers.reason}"
+# ── Events ────────────────────────────────────────────────────────────────────
 
-    EVENT_TYPES = {1: "Explosion", 3: "Patrol Helicopter", 4: "Cargo Ship",
-                   6: "Locked Crate", 7: "Chinook CH-47"}
+def _age(skey: str, marker_id: int) -> str:
+    first = event_tracker.first_seen(skey, marker_id)
+    return f" - active for {fmt_secs(_time_module.time() - first)}" if first else ""
 
-    active_types: set = set()
-    for m in markers:
-        if m.type in EVENT_TYPES:
-            active_types.add(m.type)
 
-    if not active_types:
-        return f"**{name}** - No active events right now."
-
-    now = _time_module.time()
-    for type_id in active_types:
-        if type_id not in _event_first_seen:
-            _event_first_seen[type_id] = now
-    for type_id in list(_event_first_seen):
-        if type_id not in active_types:
-            del _event_first_seen[type_id]
-    _save_event_cache(_event_first_seen)
-
+def _cmd_single_event(mtype: int, markers, map_data: dict, skey: str, name: str) -> str:
+    found = [m for m in markers if m.type == mtype]
+    label = EVENT_NAMES[mtype]
+    if not found:
+        return f"**{name}** - No {label} on the map right now."
     lines = []
-    for type_id in sorted(active_types):
-        elapsed_s = int(now - _event_first_seen[type_id])
-        age = f"{elapsed_s}s" if elapsed_s < 60 else f"{elapsed_s // 60}m {elapsed_s % 60}s"
-        lines.append(f"> **{EVENT_TYPES[type_id]}** - active for {age}")
+    for m in found:
+        extra = ""
+        if mtype == CARGO_SHIP:
+            crates = sum(1 for c in markers if c.type == LOCKED_CRATE and
+                         distance(c.x, c.y, m.x, m.y) <= CARGO_CRATE_DISTANCE)
+            extra = f" - {crates} locked crate(s) on board"
+        lines.append(f"> {describe_position(m.x, m.y, map_data['size'])}{_age(skey, m.id)}{extra}")
+    return f"**{name} - {label}**\n" + "\n".join(lines)
 
+
+def _cmd_events(markers, map_data: dict, skey: str, name: str) -> str:
+    size = map_data["size"]
+    lines = []
+    for mtype in (CARGO_SHIP, PATROL_HELI, CH47, TRAVELLING_VENDOR):
+        for m in markers:
+            if m.type == mtype:
+                lines.append(f"> **{EVENT_NAMES[mtype]}** @ {describe_position(m.x, m.y, size)}{_age(skey, m.id)}")
+    crates = rig_crates(markers, map_data.get("rigs", {}))
+    for rig in (LARGE_RIG, SMALL_RIG):
+        trig = event_tracker.rig_triggered_at(skey, rig)
+        if trig and _time_module.time() - trig < HACKABLE_CRATE_UNLOCK_SECS + 600:
+            left = HACKABLE_CRATE_UNLOCK_SECS - (_time_module.time() - trig)
+            state = f"crate unlocks in ~{fmt_secs(left)}" if left > 0 else "crate should be unlocked"
+            lines.append(f"> **{RIG_NAMES[rig]}** triggered - {state}")
+        elif crates[rig]:
+            lines.append(f"> **{RIG_NAMES[rig]}** - locked crate up")
+    explosions = [m for m in markers if m.type == EXPLOSION]
+    for m in explosions:
+        lines.append(f"> Explosion @ {describe_position(m.x, m.y, size)}{_age(skey, m.id)}")
+    if not lines:
+        return f"**{name}** - No active events right now."
     return f"**{name} - Active Events**\n" + "\n".join(lines)
 
 
-async def _cmd_heli(socket, name: str) -> str:
-    markers = await socket.get_markers()
-    if isinstance(markers, RustError):
-        return f"Error: {markers.reason}"
-    helis = list({m.type: m for m in markers if m.type == 3}.values())
-    if not helis:
-        return f"**{name}** - No Patrol Helicopter on the map right now."
-    h = helis[0]
-    return f"**{name} - Patrol Helicopter**\n> On the map - Position: `{int(h.x)}, {int(h.y)}`"
-
-
-async def _cmd_cargo(socket, name: str) -> str:
-    markers = await socket.get_markers()
-    if isinstance(markers, RustError):
-        return f"Error: {markers.reason}"
-    ships = list({m.type: m for m in markers if m.type == 4}.values())
-    if not ships:
-        return f"**{name}** - No Cargo Ship on the map right now."
-    s = ships[0]
-    return f"**{name} - Cargo Ship**\n> On the map - Position: `{int(s.x)}, {int(s.y)}`"
-
-
-async def _cmd_chinook(socket, name: str) -> str:
-    markers = await socket.get_markers()
-    if isinstance(markers, RustError):
-        return f"Error: {markers.reason}"
-    ch47s = list({m.type: m for m in markers if m.type == 7}.values())
-    if not ch47s:
-        return f"**{name}** - No Chinook CH-47 on the map right now."
-    c = ch47s[0]
-    return f"**{name} - Chinook CH-47**\n> On the map - Position: `{int(c.x)}, {int(c.y)}`"
-
-
-async def _cmd_large(socket, name: str) -> str:
-    """Large Oil Rig locked crate tracking"""
-    markers = await socket.get_markers()
-    if isinstance(markers, RustError):
-        return f"Error: {markers.reason}"
-
-    crates = [m for m in markers if m.type == 6]
+def _cmd_oil_rig(rig: str, markers, map_data: dict, skey: str, name: str) -> str:
+    label = RIG_NAMES[rig]
+    rigs = map_data.get("rigs", {})
+    if rig not in rigs:
+        return f"**{name}** - This map has no {label}."
     now = _time_module.time()
-    LARGE_CRATE_UNLOCK_SECS = 15 * 60
-
-    if not crates:
-        last = _event_first_seen.get(60)
-        if last:
-            ago = int(now - last)
-            return (
-                f"**{name} - Large Oil Rig**\n"
-                f"> No crate active. Last trigger: **{_fmt_elapsed(ago)} ago**."
-            )
-        return f"**{name} - Large Oil Rig**\n> No locked crate active on the map right now."
-
-    if 60 not in _event_first_seen:
-        _event_first_seen[60] = now
-        _save_event_cache(_event_first_seen)
-
-    elapsed = int(now - _event_first_seen[60])
-    remaining = max(0, LARGE_CRATE_UNLOCK_SECS - elapsed)
-
-    if remaining > 0:
-        return (
-            f"**{name} - Large Oil Rig**\n"
-            f"> Locked Crate active - unlocks in **{_fmt_elapsed(remaining)}**\n"
-            f"> (approx - based on crate first seen {_fmt_elapsed(elapsed)} ago)"
-        )
+    trig = event_tracker.rig_triggered_at(skey, rig)
+    crates = rig_crates(markers, rigs)[rig]
+    if trig and now - trig < HACKABLE_CRATE_UNLOCK_SECS + 600:
+        left = HACKABLE_CRATE_UNLOCK_SECS - (now - trig)
+        status = (f"Triggered {fmt_secs(now - trig)} ago - crate unlocks in ~**{fmt_secs(left)}**"
+                  if left > 0 else f"Triggered {fmt_secs(now - trig)} ago - crate should be **unlocked**")
+    elif crates:
+        status = "Locked crate is up (not triggered)"
     else:
-        return (
-            f"**{name} - Large Oil Rig**\n"
-            f"> Locked Crate should be **unlocked** (crate active for {_fmt_elapsed(elapsed)})"
-        )
+        status = "No locked crate - looted or respawning"
+    grid = describe_position(*rigs[rig], map_data["size"])
+    return f"**{name} - {label}** ({grid})\n> {status}"
 
 
-async def _cmd_small(socket, name: str) -> str:
-    """Small Oil Rig locked crate tracking"""
-    markers = await socket.get_markers()
-    if isinstance(markers, RustError):
-        return f"Error: {markers.reason}"
-
-    crates = [m for m in markers if m.type == 6]
-    now = _time_module.time()
-    UNLOCK = 15 * 60
-
-    if not crates:
-        last = _event_first_seen.get(61)
-        if last:
-            ago = int(now - last)
-            return (
-                f"**{name} - Small Oil Rig**\n"
-                f"> No crate active. Last trigger: **{_fmt_elapsed(ago)} ago**."
-            )
-        return f"**{name} - Small Oil Rig**\n> No locked crate active on the map right now."
-
-    if 61 not in _event_first_seen:
-        _event_first_seen[61] = now
-        _save_event_cache(_event_first_seen)
-
-    elapsed = int(now - _event_first_seen[61])
-    remaining = max(0, UNLOCK - elapsed)
-
-    if remaining > 0:
-        return (
-            f"**{name} - Small Oil Rig**\n"
-            f"> Locked Crate active - unlocks in **{_fmt_elapsed(remaining)}**\n"
-            f"> (approx - based on crate first seen {_fmt_elapsed(elapsed)} ago)"
-        )
-    return (
-        f"**{name} - Small Oil Rig**\n"
-        f"> Locked Crate should be **unlocked** (active for {_fmt_elapsed(elapsed)})"
-    )
-
-
-
-# Game Info Commands (imported from rust_info_db.py)
-
-def _fuzzy_match(query: str, data: dict):
-    key = query.lower().strip()
-    if key in data:
-        return key, data[key]
-    for k, v in data.items():
-        if key in k:
-            return k, v
-    return None, None
-
-
-def _cmd_craft(args: str) -> str:
-    if not args:
-        return "Usage: `!craft <item>`  e.g. `!craft rocket`"
-    k, data = _fuzzy_match(args, CRAFT_DATA)
-    if not data:
-        return f"No craft data for `{args}`."
-    return f"**Craft: {k.title()}**\n> " + ", ".join(f"**{v}x {n}**" for n, v in data.items())
-
-
-def _cmd_recycle(args: str) -> str:
-    if not args:
-        return "Usage: `!recycle <item>`"
-    k, data = _fuzzy_match(args, RECYCLE_DATA)
-    if not data:
-        return f"No recycle data for `{args}`."
-    return f"**Recycle: {k.title()}**\n> " + ", ".join(f"**{v}x {n}**" for n, v in data.items())
-
-
-def _cmd_research(args: str) -> str:
-    if not args:
-        return "Usage: `!research <item>`"
-    k, cost = _fuzzy_match(args, RESEARCH_DATA)
-    if cost is None:
-        return f"No research data for `{args}`."
-    return f"**Research: {k.title()}**\n> Cost: **{cost} Scrap**"
-
-
-def _cmd_decay(args: str) -> str:
-    if not args:
-        return "Usage: `!decay <item>`"
-    k, hours = _fuzzy_match(args, DECAY_DATA)
-    if hours is None:
-        return f"No decay data for `{args}`."
-    return f"**Decay: {k.title()}**\n> Full HP decays in **{hours}h**"
-
-
-def _cmd_upkeep_item(args: str) -> str:
-    if not args:
-        return "Usage: `!upkeep <item>`"
-    k, data = _fuzzy_match(args, UPKEEP_DATA)
-    if not data:
-        return f"No upkeep data for `{args}`."
-    cost = ", ".join(f"**{v}x {n}**" for n, v in data.items())
-    return f"**Upkeep: {k.title()}**\n> Per hour (TC range): {cost}"
-
-
-def _cmd_item(args: str) -> str:
-    if not args:
-        return "Usage: `!item <name>`"
-    lines = []
-    _, craft = _fuzzy_match(args, CRAFT_DATA)
-    _, research = _fuzzy_match(args, RESEARCH_DATA)
-    _, recycle = _fuzzy_match(args, RECYCLE_DATA)
-    _, decay = _fuzzy_match(args, DECAY_DATA)
-    if not any([craft, research, recycle, decay]):
-        return f"No data found for `{args}`."
-    if craft:
-        lines.append("**Craft:** " + ", ".join(f"{v}x {n}" for n, v in craft.items()))
-    if research:
-        lines.append(f"**Research:** {research} Scrap")
-    if recycle:
-        lines.append("**Recycle:** " + ", ".join(f"{v}x {n}" for n, v in recycle.items()))
-    if decay:
-        lines.append(f"**Decay:** {decay}h")
-    return f"**{args.title()}**\n" + "\n".join(f"> {l}" for l in lines)
-
-
-def _cmd_cctv(args: str) -> str:
-    if not args:
-        keys = ", ".join(f"`{k}`" for k in sorted(CCTV_DATA))
-        return f"Usage: `!cctv <monument>`\nAvailable: {keys}"
-    k, codes = _fuzzy_match(args, CCTV_DATA)
-    if not codes:
-        return f"No CCTV codes for `{args}`."
-    return f"**CCTV - {k.title()}**\n" + "\n".join(f"> `{c}`" for c in codes)
-
-
-#  Game Q&A (fallback)
 def cmd_game_question(query: str) -> str:
     q = query.lower()
     qa = {
-        ("sulfur", "stone", "wall"): "**Stone Wall:** Satchels: **10** | C4: **2** | Rockets: **4** (~1,500 sulfur)",
-        ("sulfur", "sheet", "metal"): "**Sheet Metal Wall:** Satchels: **4** | C4: **1** | Rockets: **2** (~1,000 sulfur)",
-        ("sulfur", "armored"): "**Armored Wall:** C4: **4** | Rockets: **8** | Satchels: **12** (~4,000 sulfur)",
-        ("scrap", "farm"): "**Best Scrap Farming:**\n> Tier 1 monuments (Gas Station, Supermarket)\n> Recycle components\n> Oil Rig = massive scrap (high risk)",
-        ("best", "weapon", "early"): "**Best Early Weapons:**\n> 1. Bow\n> 2. Crossbow\n> 3. Pipe Shotgun",
-        ("bradley", "apc"): "**Bradley APC:**\n> Launch Site\n> HV rockets or 40mm HE\n> Drops 3 Bradley Crates",
-        ("cargo", "ship"): "**Cargo Ship:**\n> Spawns ~every 2 hours\n> 2 locked crates every ~15min\n> Heavy scientists - bring armor",
-        ("radiation",): "**Radiation:**\n> Gas Station/Supermarket: 4 RAD\n> Airfield: 10 RAD\n> Water Treatment: 15 RAD\n> Launch Site: 50 RAD",
+        ("scrap", "farm"): "**Scrap farming:**\n> Tier 1 monuments (Gas Station, Supermarket) and road loot\n"
+                           "> Recycle components\n> Oil Rig / Cargo = lots of scrap (high risk)",
+        ("bradley",): "**Bradley APC:** Launch Site. HV rockets or 40mm HE; drops Bradley crates.",
+        ("cargo", "ship"): "**Cargo Ship:** sails around the map with heavy scientists and locked crates. "
+                           "Use `!cargo` to see if it is up.",
     }
     for keywords, answer in qa.items():
         if all(kw in q for kw in keywords):
             return answer
-    return f"No answer for: *\"{query}\"*\n\nTry: `help`"
+    return f"Unknown command: `{query.split()[0]}`. Try `!help`."
 
 
-#  Helper Functions
-def _fmt_time(t) -> str:
-    if isinstance(t, str):
-        try:
-            parts = t.split(":")
-            h, m = int(parts[0]), int(parts[1]) if len(parts) > 1 else 0
-            return f"{h % 12 or 12}:{m:02d} {'AM' if h < 12 else 'PM'}"
-        except Exception:
-            return t
-    try:
-        h = int(float(t))
-        m = int((float(t) - h) * 60)
-        return f"{h % 12 or 12}:{m:02d} {'AM' if h < 12 else 'PM'}"
-    except Exception:
-        return str(t)
-
+# ── Formatting helpers ────────────────────────────────────────────────────────
 
 def _fmt_ts(ts: int) -> str:
     if not ts:
         return "Unknown"
     try:
-        return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%b %d, %Y")
+        return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%b %d, %Y %H:%M UTC")
     except Exception:
         return str(ts)
 
 
 def _fmt_elapsed(seconds: int) -> str:
+    seconds = max(0, int(seconds))
     if seconds < 60:
         return f"{seconds}s"
     if seconds < 3600:
         return f"{seconds // 60}m {seconds % 60}s"
-    h = seconds // 3600
-    m = (seconds % 3600) // 60
-    return f"{h}h {m}m"
-
-
-def _time_till(now: float, target: float) -> str:
-    """
-    Calculate real-world time until target in-game time.
-
-    Rust time mechanics:
-    - 24-hour in-game cycle = 60 real minutes
-    - 1 in-game hour = 2.5 real minutes
-    - Day: ~45 minutes (sunrise to sunset)
-    - Night: ~15 minutes (sunset to sunrise)
-    """
-    # Calculate in-game hours until target
-    diff = (target - now) % 24
-
-    # Convert to real-world minutes: 1 in-game hour = 2.5 real minutes
-    real_minutes = diff * 2.5
-
-    # Format output
-    if real_minutes < 1:
-        seconds = int(real_minutes * 60)
-        return f"{seconds}s"
-    elif real_minutes < 60:
-        return f"{int(real_minutes)}m"
-    else:
-        hours = int(real_minutes // 60)
-        mins = int(real_minutes % 60)
-        return f"{hours}h {mins}m"
+    if seconds < 86400:
+        return f"{seconds // 3600}h {(seconds % 3600) // 60}m"
+    return f"{seconds // 86400}d {(seconds % 86400) // 3600}h"
