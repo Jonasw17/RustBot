@@ -1,0 +1,79 @@
+# Tools and medical
+# Edit these values when a Rust update changes them, then run !reloaddata.
+# Keys: aliases, workbench (0-3), craft_time, craft, research, tech_tree, recycle, note
+# Initial values exported from rustlabs data (via rustplusplus).
+
+["Salvaged Icepick"]
+workbench = 2
+craft_time = "15–30 sec"
+craft = { "Metal Pipe" = 1, "Metal Blade" = 5 }
+research = 125
+tech_tree = 150
+recycle = { "Metal Blade" = 3, "Metal Pipe" = "1 (60%)" }
+
+["Pickaxe"]
+workbench = 1
+craft_time = "7–30 sec"
+craft = { "Wood" = 100, "Metal Fragments" = 125 }
+research = 75
+tech_tree = 83
+recycle = { "Wood" = 60, "Metal Fragments" = 75 }
+
+["Hatchet"]
+workbench = 1
+craft_time = "7–30 sec"
+craft = { "Wood" = 100, "Metal Fragments" = 75 }
+research = 75
+tech_tree = 83
+recycle = { "Wood" = 60, "Metal Fragments" = 45 }
+
+["Salvaged Axe"]
+workbench = 2
+craft_time = "15–30 sec"
+craft = { "Metal Pipe" = 1, "Metal Blade" = 5 }
+research = 125
+tech_tree = 150
+recycle = { "Metal Blade" = 3, "Metal Pipe" = "1 (60%)" }
+
+["Jackhammer"]
+craft = {}   # not craftable
+recycle = { "Scrap" = 36, "Metal Blade" = 3, "Metal Pipe" = "1 (60%)" }
+
+["Chainsaw"]
+workbench = 2
+craft_time = "15–30 sec"
+craft = { "High Quality Metal" = 5, "Gears" = 2, "Metal Blade" = 6 }
+research = 125
+tech_tree = 150
+recycle = { "High Quality Metal" = 3, "Gears" = 2, "Metal Blade" = 4 }
+
+["Hammer"]
+workbench = 0
+craft_time = "3–15 sec"
+craft = { "Wood" = 100 }
+research = 10
+recycle = { "Wood" = 60 }
+
+["Binoculars"]
+workbench = 0
+craft_time = "7–30 sec"
+craft = { "Metal Fragments" = 40, "Gears" = 1 }
+research = 75
+tech_tree = 83
+recycle = { "Metal Fragments" = 24, "Gears" = "1 (60%)" }
+
+["Medical Syringe"]
+workbench = 2
+craft_time = "5–10 sec"
+craft = { "Cloth" = 15, "Metal Fragments" = 10, "Low Grade Fuel" = 10 }
+research = 75
+tech_tree = 90
+recycle = { "Cloth" = 9, "Metal Fragments" = 6, "Low Grade Fuel" = 6 }
+
+["Large Medkit"]
+workbench = 2
+craft_time = "7–15 sec"
+craft = { "Medical Syringe" = 2, "Low Grade Fuel" = 10 }
+research = 75
+tech_tree = 90
+recycle = { "Medical Syringe" = 2, "Low Grade Fuel" = 6 }

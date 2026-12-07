@@ -1,0 +1,29 @@
+# Blueprint fragment sources, shown by !fragments [basic|advanced].
+# Each [kind] has a name, a [kind.sources] table of lists, and notes.
+
+[basic]
+name = "Basic Blueprint Fragments"
+notes = [
+  "Chaining green and blue puzzles gives 3 fragments in one run",
+  "20 Basic Fragments can be converted to 1 Advanced Fragment",
+]
+
+[basic.sources]
+guaranteed = ["Green puzzle rooms (x1 per room)", "Blue-card puzzles next to red keycard (x2)"]
+common = ["Medium to large monuments", "Airdrops"]
+chance = ["Military crates", "Large underwater crates", "Junkpile scientists", "Roadside metal detecting"]
+
+[advanced]
+name = "Advanced Blueprint Fragments"
+notes = [
+  "Always spawn in pairs when found",
+  "Fallback: Convert 20 Basic Fragments to 1 Advanced Fragment",
+]
+
+[advanced.sources]
+guaranteed = ["Hackable crates (always spawn in pairs)"]
+chance = ["Elite crates (1 in 10 chance)"]
+locations = [
+  "Launch Site", "Military Tunnels", "Nuclear Missile Silo", "Underwater Labs",
+  "Small Oil Rig", "Large Oil Rig", "Cargo Ship event", "CH47 Chinook crate drop",
+]

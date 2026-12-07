@@ -34,7 +34,7 @@ from status_embed import build_server_status_embed, _fmt_time_val
 from storage_monitor import read_storage, format_storage_embed, fmt_upkeep
 from timers import timer_manager
 import game_data
-from rust_info_db import get_all_vehicle_costs, get_vehicle_cost, get_blueprint_fragment_info, search_info
+import local_data
 
 log = logging.getLogger("Commands")
 
@@ -172,6 +172,10 @@ async def handle_query(
         return cmd_car_module_costs()
     if cmd == "price":
         return cmd_price(args)
+    if cmd == "prices":
+        return local_data.fmt_price_list(args.strip().lower() or None)
+    if cmd == "reloaddata":
+        return cmd_reload_data(ctx)
     info_cmds = {"craft": game_data.craft, "recycle": game_data.recycle, "research": game_data.research,
                  "decay": game_data.decay, "upkeep": game_data.upkeep, "item": game_data.item_summary}
     if cmd in info_cmds:
@@ -331,7 +335,8 @@ def cmd_help(topic: str = "") -> str:
         "**Raid alarm:** `raidalarm [on|off|status]` (uses paired Smart Alarms)\n"
         "**Timers:** `timer add 15m <text>` - `timer remove <id>` - `timers`\n"
         "**Info:** `craft` - `recycle` - `research` - `decay` - `upkeep` - `item` - `cctv` - "
-        "`vehicles` - `carmodules` - `price` - `fragments`\n"
+        "`vehicles` - `carmodules` - `price <item>` - `prices` - `fragments`\n"
+        "**Data:** edit `data/*.toml`, then `reloaddata` (needs Manage Server)\n"
         "**Utility:** `clear [n|all]`\n\n"
         "In-game team chat: `!pop` `!time` `!events` `!heli` `!cargo` `!large` `!small` `!vendor` "
         "`!online` `!afk` `!deaths` `!sson/ssoff <name>` `!tc` `!timer`"
@@ -435,16 +440,14 @@ async def _cmd_tc(args: str, socket, active: dict, discord_id: str) -> str:
 
 def cmd_fragments(args: str) -> str:
     t = args.strip().lower()
-    if t in ("basic", "advanced"):
-        return get_blueprint_fragment_info(t)
-    if not t:
-        return get_blueprint_fragment_info()
-    return "Usage: `!fragments [basic|advanced]`"
+    if t and t not in local_data.fragments:
+        return "Usage: `!fragments [" + "|".join(local_data.fragments) + "]`"
+    return local_data.fmt_fragments(t or None)
 
 
 def cmd_vehicle_costs() -> str:
     decay = game_data.vehicle_decay()
-    return ("**Vehicle Vendors**\n" + get_all_vehicle_costs() +
+    return (local_data.fmt_price_list("vehicles") +
             ("\n\n" + decay if decay else "") + "\n\nUse `!price <vehicle>` for details.")
 
 
@@ -454,24 +457,22 @@ def cmd_car_module_costs() -> str:
 
 def cmd_price(args: str) -> str:
     if not args:
-        return "Usage: `!price <item>` e.g. `!price minicopter`, `!price rhib`"
-    vehicle = get_vehicle_cost(args)
-    if vehicle:
-        msg = f"**{vehicle['name']}**\n> Cost: **{vehicle['scrap']} scrap**\n> Where: {vehicle['location']}"
-        if "note" in vehicle:
-            msg += f"\n> Note: {vehicle['note']}"
-        return msg
-    results = search_info(args)
-    if results:
-        out = []
-        for r in results[:3]:
-            d = r["data"]
-            if r["type"] == "vehicle":
-                out.append(f"**{d['name']}**: {d['scrap']} scrap at {d['location']}")
-            elif r["type"] == "qa":
-                out.append(f"**{d['question']}**\n> {d['answer']}")
-        return "\n\n".join(out)
-    return f"No price information found for `{args}`. Try `!vehicles`."
+        return "Usage: `!price <item>` e.g. `!price minicopter` (all prices: `!prices`)"
+    name, entry = local_data.find_price(args)
+    if entry:
+        return local_data.fmt_price(name, entry)
+    return f"No price for `{args}` in data/prices/. See `!prices`."
+
+
+def cmd_reload_data(ctx) -> str:
+    if ctx is not None and ctx.guild is not None and \
+            not ctx.channel.permissions_for(ctx.author).manage_guild:
+        return "You need **Manage Server** permission to reload data."
+    problems = local_data.reload()
+    summary = f"Reloaded data/: {len(local_data.crafting)} items, {len(local_data.prices)} prices."
+    if problems:
+        return summary + "\n**Problems:**\n" + "\n".join(f"> {p}" for p in problems[:15])
+    return summary + " No problems found."
 
 
 # ── Live dispatcher ───────────────────────────────────────────────────────────
@@ -764,17 +765,9 @@ def _cmd_oil_rig(rig: str, markers, map_data: dict, skey: str, name: str) -> str
 
 
 def cmd_game_question(query: str) -> str:
-    q = query.lower()
-    qa = {
-        ("scrap", "farm"): "**Scrap farming:**\n> Tier 1 monuments (Gas Station, Supermarket) and road loot\n"
-                           "> Recycle components\n> Oil Rig / Cargo = lots of scrap (high risk)",
-        ("bradley",): "**Bradley APC:** Launch Site. HV rockets or 40mm HE; drops Bradley crates.",
-        ("cargo", "ship"): "**Cargo Ship:** sails around the map with heavy scientists and locked crates. "
-                           "Use `!cargo` to see if it is up.",
-    }
-    for keywords, answer in qa.items():
-        if all(kw in q for kw in keywords):
-            return answer
+    answer = local_data.answer_question(query)
+    if answer:
+        return answer
     return f"Unknown command: `{query.split()[0]}`. Try `!help`."
 
 

@@ -1,0 +1,64 @@
+# Explosives and raw crafting resources
+# Edit these values when a Rust update changes them, then run !reloaddata.
+# Keys: aliases, workbench (0-3), craft_time, craft, research, tech_tree, recycle, note
+# Initial values exported from rustlabs data (via rustplusplus).
+
+["Timed Explosive Charge"]
+aliases = ["c4"]
+workbench = 3
+craft_time = "30 sec"
+craft = { "Explosives" = 20, "Cloth" = 5, "Tech Trash" = 2 }
+research = 500
+tech_tree = 500
+recycle = { "Explosives" = 12, "Cloth" = 3, "Tech Trash" = 2 }
+
+["Satchel Charge"]
+aliases = ["satchel"]
+workbench = 1
+craft_time = "1–5 sec"
+craft = { "Beancan Grenade" = 4, "Small Stash" = 1, "Rope" = 1 }
+research = 125
+tech_tree = 138
+recycle = { "Beancan Grenade" = 3, "Small Stash" = "1 (60%)", "Rope" = "1 (60%)" }
+
+["Beancan Grenade"]
+aliases = ["beancan"]
+workbench = 1
+craft_time = "2–10 sec"
+craft = { "Gun Powder" = 60, "Metal Fragments" = 20 }
+research = 75
+tech_tree = 83
+recycle = { "Gun Powder" = 36, "Metal Fragments" = 12 }
+
+["F1 Grenade"]
+aliases = ["f1"]
+workbench = 2
+craft_time = "5–10 sec"
+craft = { "Gun Powder" = 30, "Metal Fragments" = 25 }
+research = 75
+tech_tree = 90
+recycle = { "Gun Powder" = 18, "Metal Fragments" = 15 }
+
+["Explosives"]
+workbench = 3
+craft_time = "5 sec"
+craft = { "Gun Powder" = 50, "Low Grade Fuel" = 3, "Sulfur" = 10, "Metal Fragments" = 10 }
+research = 500
+tech_tree = 500
+recycle = { "Gun Powder" = 30, "Low Grade Fuel" = 2, "Sulfur" = 6, "Metal Fragments" = 6 }
+
+["Gun Powder"]
+aliases = ["gp"]
+workbench = 1
+craft_time = "1–2 sec"
+craft = { "Charcoal" = 30, "Sulfur" = 20 }
+research = 10
+recycle = { "Charcoal" = 2, "Sulfur" = 2 }
+
+["Low Grade Fuel"]
+aliases = ["lgf", "lowgrade"]
+workbench = 0
+craft_time = "1–5 sec"
+craft = { "Animal Fat" = 3, "Cloth" = 1 }
+research = 10
+recycle = { "Animal Fat" = "1 (45%)", "Cloth" = "1 (15%)" }

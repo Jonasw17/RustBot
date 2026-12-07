@@ -3,6 +3,9 @@ game_data.py
 ────────────────────────────────────────────────────────────────────────────
 Item / crafting / research / recycle / decay / upkeep / CCTV data.
 
+Lookup order: the hand-editable files in data/ (local_data.py) first, then
+the downloaded data below for everything not listed there.
+
 Instead of a hand-written table (which goes stale every monthly Rust update),
 the data is downloaded from the community-maintained rustplusplus project
 (GPL-3, data originally from rustlabs.com) and cached in game_data/.
@@ -22,6 +25,8 @@ from pathlib import Path
 from typing import Optional
 
 import aiohttp
+
+import local_data
 
 log = logging.getLogger("GameData")
 
@@ -185,7 +190,23 @@ def _not_found(kind: str, query: str) -> str:
     return f"No {kind} data for `{query}`."
 
 
+def _local_entry(query: str):
+    """Local data/ entry for this query, if the item is listed there."""
+    name = local_data.resolve_name(query)
+    if name and name in local_data.crafting:
+        return name, local_data.crafting[name]
+    if is_loaded():
+        iid = find_item(query)
+        if iid and item_name(iid) in local_data.crafting:
+            return item_name(iid), local_data.crafting[item_name(iid)]
+        return None, None
+    return local_data.find_crafting(query)  # offline: fuzzy match local files
+
+
 def craft(query: str) -> str:
+    name, entry = _local_entry(query)
+    if entry:
+        return local_data.fmt_craft(name, entry)
     iid = find_item(query, _data.get("craft"))
     if not iid:
         return _not_found("craft", query)
@@ -202,6 +223,9 @@ def craft(query: str) -> str:
 
 
 def research(query: str) -> str:
+    name, entry = _local_entry(query)
+    if entry:
+        return local_data.fmt_research(name, entry)
     iid = find_item(query, _data.get("research"))
     if not iid:
         return _not_found("research", query)
@@ -216,6 +240,9 @@ def research(query: str) -> str:
 
 
 def recycle(query: str) -> str:
+    name, entry = _local_entry(query)
+    if entry:
+        return local_data.fmt_recycle(name, entry)
     iid = find_item(query, _data.get("recycle"))
     if not iid:
         return _not_found("recycle", query)
@@ -288,6 +315,9 @@ def cctv(query: str) -> str:
 
 
 def item_summary(query: str) -> str:
+    name, entry = _local_entry(query)
+    if entry:
+        return local_data.fmt_item(name, entry)
     iid = find_item(query)
     if not iid:
         return _not_found("item", query)
@@ -307,6 +337,12 @@ def item_summary(query: str) -> str:
 
 
 def car_modules() -> str:
+    local = local_data.items_in_category("vehicles")
+    if local:
+        lines = [f"**{n}**: " + ", ".join(f"{v}x {k}" for k, v in e.get("craft", {}).items())
+                 + (f" (Workbench Level {e['workbench']})" if e.get("workbench") else "")
+                 for n, e in local if e.get("craft")]
+        return "**Car Modules (craft cost)**\n" + "\n".join(lines)
     if not is_loaded():
         return _not_found("car module", "")
     lines = []

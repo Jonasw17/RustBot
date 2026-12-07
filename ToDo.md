@@ -28,5 +28,5 @@
 - camera pictures? (rustplus `get_camera_manager`, https://github.com/liamcottle/rustplus.js/blob/master/camera.js)
 - Clan chat / clan info (rustplus 6.2 `get_clan_info`)
 - Vending machine search (`!vend <item>` using vending machine markers' sell orders)
-- Verify vehicle vendor prices in `rust_info_db.py` in-game
+- Verify vehicle vendor prices in `data/prices/vehicles.toml` in-game
 - Maybe AI integration

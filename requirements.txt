@@ -11,3 +11,6 @@ rustplus>=6.2.1
 
 # Environment variable loader
 python-dotenv>=1.0.0
+
+# TOML reader for data/*.toml on Python 3.10 (3.11+ has tomllib built in)
+tomli>=2.0; python_version < "3.11"

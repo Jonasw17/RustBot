@@ -305,5 +305,37 @@ class CommandRoutingTests(unittest.TestCase):
         self.assertIn("no Small Oil Rig", self.run_cmd("small"))
 
 
+
+class LocalDataTests(unittest.TestCase):
+    def setUp(self):
+        import local_data
+        self.ld = local_data
+        self.ld.DATA_DIR = ROOT / "data"
+        self.assertEqual(self.ld.reload(), [])
+
+    def test_repo_data_files_are_valid(self):
+        self.assertGreater(len(self.ld.crafting), 50)
+        self.assertIn("vehicles", {e["category"] for e in self.ld.prices.values()})
+
+    def test_alias_and_override_used_by_commands(self):
+        out = asyncio.run(commands.handle_query("craft ak", None, None))
+        self.assertIn("Assault Rifle", out)
+        self.assertIn("High Quality Metal", out)
+        self.assertIn("Minicopter", commands.cmd_price("mini"))
+
+    def test_edits_are_picked_up_and_errors_reported(self):
+        tmp = Path(tempfile.mkdtemp())
+        (tmp / "crafting").mkdir()
+        (tmp / "crafting" / "weapons.toml").write_text(
+            '["Assault Rifle"]\naliases = ["ak"]\nworkbench = 3\ncraft = { "Wood" = 1 }\n', encoding="utf-8")
+        (tmp / "crafting" / "broken.toml").write_text('["Bad"]\nresearch = "lots"\n', encoding="utf-8")
+        self.ld.DATA_DIR = tmp
+        problems = self.ld.reload()
+        self.assertTrue(any("research must be a whole number" in p for p in problems))
+        self.assertIn("1x Wood", self.ld.fmt_craft(*self.ld.find_crafting("ak")))
+        self.ld.DATA_DIR = ROOT / "data"
+        self.ld.reload()
+
+
 if __name__ == "__main__":
     unittest.main()

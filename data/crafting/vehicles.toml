@@ -1,0 +1,108 @@
+# Car modules (vehicle vendor prices are in data/prices/)
+# Edit these values when a Rust update changes them, then run !reloaddata.
+# Keys: aliases, workbench (0-3), craft_time, craft, research, tech_tree, recycle, note
+# Initial values exported from rustlabs data (via rustplusplus).
+
+["Cockpit Vehicle Module"]
+workbench = 2
+craft_time = "15–30 sec"
+craft = { "Metal Fragments" = 150, "Wood" = 100 }
+research = 125
+tech_tree = 150
+recycle = { "Metal Fragments" = 90, "Wood" = 60 }
+
+["Cockpit With Engine Vehicle Module"]
+workbench = 2
+craft_time = "15–30 sec"
+craft = { "Metal Fragments" = 150, "High Quality Metal" = 5, "Wood" = 100 }
+research = 125
+tech_tree = 150
+recycle = { "Metal Fragments" = 90, "High Quality Metal" = 3, "Wood" = 60 }
+
+["Armored Cockpit Vehicle Module"]
+workbench = 3
+craft_time = "30 sec"
+craft = { "Metal Fragments" = 150, "High Quality Metal" = 5 }
+research = 125
+tech_tree = 125
+recycle = { "Metal Fragments" = 90, "High Quality Metal" = 3 }
+
+["Engine Vehicle Module"]
+workbench = 2
+craft_time = "15–30 sec"
+craft = { "Metal Fragments" = 100, "High Quality Metal" = 3 }
+research = 125
+tech_tree = 150
+recycle = { "Metal Fragments" = 60, "High Quality Metal" = 2 }
+
+["Storage Vehicle Module"]
+workbench = 2
+craft_time = "15–30 sec"
+craft = { "Metal Fragments" = 50, "Wood" = 125 }
+research = 125
+tech_tree = 150
+recycle = { "Metal Fragments" = 30, "Wood" = 75 }
+
+["Fuel Tank Vehicle Module"]
+workbench = 2
+craft_time = "15–30 sec"
+craft = { "Metal Fragments" = 175, "Wood" = 100 }
+research = 125
+tech_tree = 150
+recycle = { "Metal Fragments" = 105, "Wood" = 60 }
+
+["Passenger Vehicle Module"]
+workbench = 2
+craft_time = "15–30 sec"
+craft = { "Metal Fragments" = 175, "Wood" = 125 }
+research = 125
+tech_tree = 150
+recycle = { "Metal Fragments" = 105, "Wood" = 75 }
+
+["Armored Passenger Vehicle Module"]
+workbench = 3
+craft_time = "30 sec"
+craft = { "Metal Fragments" = 150, "High Quality Metal" = 5 }
+research = 125
+tech_tree = 125
+recycle = { "Metal Fragments" = 90, "High Quality Metal" = 3 }
+
+["Rear Seats Vehicle Module"]
+workbench = 2
+craft_time = "15–30 sec"
+craft = { "Metal Fragments" = 150, "Wood" = 100 }
+research = 125
+tech_tree = 150
+recycle = { "Metal Fragments" = 90, "Wood" = 60 }
+
+["Flatbed Vehicle Module"]
+workbench = 2
+craft_time = "15–30 sec"
+craft = { "Metal Fragments" = 100, "Wood" = 100 }
+research = 125
+tech_tree = 150
+recycle = { "Metal Fragments" = 60, "Wood" = 60 }
+
+["Large Flatbed Vehicle Module"]
+workbench = 2
+craft_time = "15–30 sec"
+craft = { "Metal Fragments" = 150, "Wood" = 150 }
+research = 125
+tech_tree = 150
+recycle = { "Metal Fragments" = 90, "Wood" = 90 }
+
+["Camper Vehicle Module"]
+workbench = 2
+craft_time = "15–30 sec"
+craft = { "Metal Fragments" = 175, "Wood" = 125 }
+research = 125
+tech_tree = 150
+recycle = { "Metal Fragments" = 105, "Wood" = 75 }
+
+["Taxi Vehicle Module"]
+workbench = 2
+craft_time = "15–30 sec"
+craft = { "Metal Fragments" = 175, "Wood" = 125, "High Quality Metal" = 5 }
+research = 125
+tech_tree = 150
+recycle = { "Metal Fragments" = 105, "Wood" = 75, "High Quality Metal" = 3 }
