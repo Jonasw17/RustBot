@@ -1,0 +1,15 @@
+.git
+.github
+.idea
+.env
+state/
+tests/
+build/
+dist/
+game_data/
+**/__pycache__
+*.log
+*.json
+venv/
+.venv/
+docs/

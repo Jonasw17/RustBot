@@ -1,0 +1,19 @@
+services:
+  rustbot:
+    build: .
+    container_name: rustbot
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      # Runtime data (users.json, devices.json, timers, logs, game data cache).
+      # The code comes from the image; editable recipes/prices in data/ ship with it.
+      - ./state:/state
+    # discord.py shuts down cleanly on SIGINT; on the default SIGTERM it gets
+    # killed after 10 seconds (exit code 137)
+    stop_signal: SIGINT
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
