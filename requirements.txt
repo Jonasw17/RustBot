@@ -1,7 +1,8 @@
 # Discord bot framework
 discord.py>=2.3.0
 
-# Voice support for the raid alarm sound (also needs ffmpeg on PATH)
+# Voice support for the raid alarm sound (also needs ffmpeg on PATH),
+# and encryption of the stored Steam login (auto-renew)
 PyNaCl>=1.5.0
 
 # Rust+ API wrapper (olijeffers0n/rustplus)
@@ -14,3 +15,6 @@ python-dotenv>=1.0.0
 
 # TOML reader for data/*.toml on Python 3.10 (3.11+ has tomllib built in)
 tomli>=2.0; python_version < "3.11"
+
+# QR code for the Steam login (!steamlogin, automatic token renewal)
+qrcode>=7.4

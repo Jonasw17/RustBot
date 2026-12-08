@@ -19,12 +19,14 @@ a server `id` instead of ip/port.
 import base64
 import json
 import logging
-import os
 import time
 import urllib.parse
 from pathlib import Path
 from typing import Optional, Dict
 import discord
+
+import secret_store
+from steam_auth import token_hash
 
 log = logging.getLogger("MultiUserAuth")
 
@@ -121,7 +123,7 @@ def _normalize_fcm_config(raw: dict) -> dict:
           "rustplus_auth_token": "<payload>.<signature>"
         }
 
-    Returns dict with keys: fcm_credentials, steam_id, auth_token, auth_expires
+    Returns dict with keys: fcm_credentials, steam_id, auth_token, auth_expires, expo_push_token
     """
     creds = raw.get("fcm_credentials", raw)
     token = normalise_auth_token(raw.get("rustplus_auth_token", ""))
@@ -131,6 +133,7 @@ def _normalize_fcm_config(raw: dict) -> dict:
         "steam_id": auth_token_steam_id(payload),
         "auth_token": token or None,
         "auth_expires": auth_token_expiry(payload),
+        "expo_push_token": raw.get("expo_push_token") or None,
     }
 
 
@@ -177,16 +180,16 @@ class UserManager:
 
     def _save(self):
         try:
-            tmp = USERS_FILE.with_suffix(".json.tmp")
-            tmp.write_text(json.dumps(self._users, indent=2), encoding="utf-8")
-            os.replace(tmp, USERS_FILE)
+            # Holds credentials: owner-only permissions (0600) on Linux
+            secret_store.write_private(USERS_FILE, json.dumps(self._users, indent=2))
         except Exception as e:
             log.error(f"Could not save users: {e}")
 
     # ── User Registration ─────────────────────────────────────────────────────
     def add_user(self, discord_id: str, discord_name: str, steam_id: int,
                  fcm_creds: dict, auth_token: Optional[str] = None,
-                 auth_expires: Optional[int] = None) -> bool:
+                 auth_expires: Optional[int] = None,
+                 expo_push_token: Optional[str] = None) -> bool:
         """
         Register (or refresh) a user's Rust+ credentials.
         Re-registering keeps the user's paired servers, so refreshing an
@@ -205,6 +208,12 @@ class UserManager:
                 "auth_warned_for": existing.get("auth_warned_for") if same_steam else None,
                 "active_server": existing.get("active_server") if same_steam else None,
                 "paired_servers": existing.get("paired_servers", {}) if same_steam else {},
+                # Auto-renew login (encrypted Steam refresh token) survives re-registering
+                "steam_login": existing.get("steam_login") if same_steam else None,
+                # New FCM credentials = new push device; pair.bat already registered it
+                "push": {"expo_push_token": expo_push_token,
+                         "token_hash": token_hash(auth_token) if auth_token and expo_push_token else None,
+                         "expires": None, "last_error": None},
             }
             self._save()
             log.info(f"Registered user: {discord_name} (Steam: {steam_id})")
@@ -255,6 +264,68 @@ class UserManager:
         if user:
             user["auth_warned_for"] = user.get("auth_token_expires")
             self._save()
+
+    # ── Auto-renew (Steam login) ──────────────────────────────────────────────
+    def set_steam_login(self, discord_id: str, refresh_token: str, steam_id: int,
+                        expires: Optional[int]) -> None:
+        """Store the Steam refresh token, encrypted (see secret_store)."""
+        user = self.get_user(discord_id)
+        if not user:
+            raise KeyError("not registered")
+        user["steam_login"] = {
+            "refresh_token": secret_store.encrypt(refresh_token),
+            "steam_id": int(steam_id),
+            "expires": expires,
+            "added": int(time.time()),
+            "last_renewed": None,
+            "last_error": None,
+            "warned_for": None,
+        }
+        self._save()
+
+    def get_steam_refresh_token(self, discord_id: str) -> Optional[str]:
+        """Decrypted refresh token, None if not set. Raises secret_store.SecretError."""
+        info = (self.get_user(discord_id) or {}).get("steam_login")
+        if not info or not info.get("refresh_token"):
+            return None
+        return secret_store.decrypt(info["refresh_token"])
+
+    def steam_login_info(self, discord_id: str) -> Optional[dict]:
+        """Auto-renew metadata without the token itself."""
+        info = (self.get_user(discord_id) or {}).get("steam_login")
+        if not info:
+            return None
+        return {k: v for k, v in info.items() if k != "refresh_token"}
+
+    def update_steam_login(self, discord_id: str, **fields) -> None:
+        info = (self.get_user(discord_id) or {}).get("steam_login")
+        if info:
+            info.update({k: v for k, v in fields.items() if k != "refresh_token"})
+            self._save()
+
+    def clear_steam_login(self, discord_id: str) -> bool:
+        user = self.get_user(discord_id)
+        if user and user.get("steam_login"):
+            user["steam_login"] = None
+            self._save()
+            return True
+        return False
+
+    def push_info(self, discord_id: str) -> dict:
+        user = self.get_user(discord_id) or {}
+        return dict(user.get("push") or {})
+
+    def update_push(self, discord_id: str, **fields) -> None:
+        user = self.get_user(discord_id)
+        if user:
+            if not isinstance(user.get("push"), dict):
+                user["push"] = {}
+            user["push"].update(fields)
+            self._save()
+
+    def fcm_token(self, discord_id: str) -> Optional[str]:
+        creds = (self.get_user(discord_id) or {}).get("fcm_credentials") or {}
+        return (creds.get("fcm") or {}).get("token")
 
     def get_user(self, discord_id: str) -> Optional[dict]:
         return self._users.get(str(discord_id))
@@ -399,7 +470,8 @@ _REGISTER_HELP = (
     "2. It creates `rustplus.config.json`\n"
     "3. DM me `!register` with that file attached\n\n"
     "The file contains a Rust+ auth token that lasts about **14 days**. When it expires, "
-    "repeat these steps - your paired servers are kept."
+    "repeat these steps - your paired servers are kept.\n"
+    "Or, after registering, DM me `!steamlogin` once and I renew it automatically."
 )
 
 
@@ -463,7 +535,7 @@ async def cmd_register(message, user_manager: UserManager, args: str = "") -> st
     was_registered = user_manager.has_user(str(message.author.id))
     success = user_manager.add_user(
         str(message.author.id), str(message.author), steam_id, fcm_creds,
-        cfg["auth_token"], cfg["auth_expires"],
+        cfg["auth_token"], cfg["auth_expires"], cfg["expo_push_token"],
     )
     if not success:
         return "Registration failed. Check bot logs for details."
@@ -478,6 +550,11 @@ async def cmd_register(message, user_manager: UserManager, args: str = "") -> st
             "> Rust+ auth token: **missing** - the bot cannot connect through the Facepunch relay.\n"
             "> Re-run `pair.bat` with the latest rustplus.js, or use `!settoken <token>`."
         )
+
+    if user_manager.steam_login_info(str(message.author.id)):
+        token_line += "\n> Auto-renew: **on** (your `!steamlogin` was kept)"
+    else:
+        token_line += "\n> Auto-renew: off - DM me `!steamlogin` so you never have to redo this"
 
     servers = len(user_manager.get_user_servers(str(message.author.id)))
     next_steps = (
@@ -534,9 +611,25 @@ async def cmd_whoami(message, user_manager: UserManager) -> str:
         f"> Discord: {message.author.mention}\n"
         f"> Steam ID: `{user['steam_id']}`\n"
         f"> Rust+ auth token: {token_text}\n"
+        f"> Auto-renew: {_auto_renew_text(user_manager, discord_id)}\n"
         f"> Paired Servers: **{len(user.get('paired_servers', {}))}**\n\n"
         "Use `!servers` to see your paired servers."
     )
+
+
+def _auto_renew_text(user_manager: UserManager, discord_id: str) -> str:
+    info = user_manager.steam_login_info(discord_id)
+    if not info:
+        return "off - DM me `!steamlogin` to enable"
+    parts = ["**on**"]
+    if info.get("expires"):
+        parts.append(f"Steam login valid for {fmt_remaining(info['expires'] - time.time())}")
+    if info.get("last_renewed"):
+        parts.append(f"last renewed {fmt_remaining(time.time() - info['last_renewed'])} ago")
+    text = " - ".join(parts)
+    if info.get("last_error"):
+        text += f"\n>   last attempt failed: {info['last_error']}"
+    return text
 
 
 async def cmd_users(message, user_manager: UserManager) -> str:

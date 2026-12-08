@@ -29,6 +29,8 @@ from dotenv import load_dotenv
 from rustplus import RustError
 
 import game_data
+import secret_store
+from auto_renew import renewer
 from commands import handle_query
 from death_tracker import death_tracker, format_death_embed
 from devices import device_store, TYPE_LABELS
@@ -95,8 +97,12 @@ intents.message_content = True
 intents.members = True
 bot = discord.Client(intents=intents)
 
+# Credential files: owner-only permissions (Linux)
+secret_store.harden_permissions("users.json", "secret.key", ".env", "rustplus.config.json")
+
 user_manager = UserManager()
 manager = MultiUserServerManager(user_manager)
+renewer.configure(user_manager, lambda uid, text: _dm(uid, text))
 
 _started = False
 _recent_chat: dict = {}        # dedupe team chat across registered teammates
@@ -541,14 +547,22 @@ async def _token_check_loop():
     """DM users before / when their Rust+ auth token expires."""
     await bot.wait_until_ready()
     while not bot.is_closed():
+        try:
+            await renewer.check_all()
+        except Exception as e:
+            log.error("Auto-renew check failed: %s", e, exc_info=True)
         for uid in user_manager.all_user_ids():
+            if renewer.enabled(uid) and not renewer.failing(uid):
+                continue  # auto-renew handles it (and DMs on repeated failure)
             state, left = user_manager.auth_token_status(uid)
             user = user_manager.get_user(uid)
             if state in ("expiring", "expired") and user.get("auth_warned_for") != user.get("auth_token_expires"):
                 when = "has **expired**" if state == "expired" else f"expires in **{fmt_remaining(left)}**"
                 await _dm(uid, f"Your Rust+ auth token {when}. The bot can't connect to your servers "
                                "without it.\nRe-run `pair.bat`, then DM me `!register` with the new "
-                               "rustplus.config.json - your servers and devices are kept.")
+                               "rustplus.config.json - your servers and devices are kept."
+                               + ("" if renewer.enabled(uid) else
+                                  " Tip: DM me `!steamlogin` once and I renew it automatically from now on."))
                 user_manager.mark_token_warned(uid)
         await asyncio.sleep(TOKEN_CHECK_INTERVAL)
 

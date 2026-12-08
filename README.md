@@ -15,7 +15,8 @@ What this means for the bot:
 - `rustplus>=6.2.1` is required (`pip install -U -r requirements.txt`).
 - The bot needs your **Rust+ auth token** (`rustplus_auth_token` in `rustplus.config.json`).
   It lasts about **14 days**. The bot DMs you before it expires, and you then repeat the
-  registration steps. Your servers and devices are kept.
+  registration steps. Your servers and devices are kept. Or turn on
+  [automatic renewal](#automatic-token-renewal-optional) once with `!steamlogin`.
 - Servers paired before the update show up as *legacy* in `!servers`. **Pair them again
   in-game** (ESC -> Rust+ -> Pair) so the bot gets the relay id. Their devices are moved over
   automatically.
@@ -115,6 +116,33 @@ note = "optional text"
 - The starting values in `data/crafting/` were exported from that source, whose crafting data
   dates from Sept 2024. Check anything that changed since. The vendor prices were entered by hand.
 
+## Automatic token renewal (optional)
+
+DM the bot `!steamlogin` after registering. It shows a QR code: open the **Steam app** ->
+**Steam Guard** -> scan it, and approve the sign-in for *RustBot (Discord)*. From then on the bot
+renews the Rust+ token about 3 days before it expires, and re-registers push notifications with
+the new token. Check it with `!whoami`; turn it off with `!steamlogout`.
+
+How it works: the bot keeps a Steam *refresh token* (a "stay signed in" web session) and uses it
+to log in to companion-rust.facepunch.com the same way the Rust+ app does. It never sees your
+password or Steam Guard codes. This is not an official API: if Facepunch or Steam change the login
+pages, renewal fails and the bot DMs you to fall back to `pair.bat` + `!register`.
+
+**Security.** That refresh token gives access to your Steam *web* account, not just Rust+.
+Trades and market listings still need confirmation in the Steam app.
+
+- It is stored encrypted in `users.json` (PyNaCl SecretBox). Set the key in `.env`:
+  `BOT_SECRET_KEY=` + the output of `openssl rand -base64 32`. Without it, the bot creates
+  `secret.key` next to `users.json`, which only protects a stray copy of `users.json`.
+- Changing or losing the key means everyone runs `!steamlogin` again.
+- `users.json`, `secret.key` and `.env` are written with owner-only permissions (600), and
+  `deploy.sh` makes `state/` 700. None of them are in git or in the Docker image.
+- Revoke at any time: `!steamlogout`, and remove *RustBot (Discord)* under Steam's
+  [authorized devices](https://store.steampowered.com/account/authorizeddevices).
+  "Deauthorize all devices" in Steam also kills it.
+- Keep the server itself locked down (SSH keys only, updates): whoever can read `state/` and
+  `.env` can use the login.
+
 ## Files
 
 ```
@@ -129,6 +157,9 @@ storage_monitor.py          storage contents, change detection, TC upkeep
 death_tracker.py            team death detection + history
 grid_coordinates.py         world coordinates -> grid (e.g. K15)
 status_embed.py             server status embed
+auto_renew.py               !steamlogin / !steamlogout, automatic Rust+ token renewal
+steam_auth.py               Steam QR login, Rust+ login, push registration (no browser)
+secret_store.py             encryption at rest (BOT_SECRET_KEY) + private file writes
 game_data.py                downloaded game data lookups
 local_data.py               loads the editable data/*.toml files
 data/                       editable recipes, prices, fragment info, Q&A

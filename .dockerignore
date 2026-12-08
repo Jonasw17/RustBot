@@ -13,3 +13,5 @@ game_data/
 venv/
 .venv/
 docs/
+secret.key
+*.tmp

@@ -32,3 +32,7 @@ game_data/
 # Docker deploy
 state/
 deploy.log
+
+# Encryption key for stored Steam logins (auto-renew)
+secret.key
+*.json.tmp

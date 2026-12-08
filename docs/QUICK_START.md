@@ -17,6 +17,10 @@ Then try `!status`, `!events`, `!team`, `!sson <name>`, `!tc`.
 Your Rust+ auth token expires. The bot DMs you before that happens. Repeat steps 3 and 5;
 servers and devices are kept.
 
+Or do this once instead: DM the bot `!steamlogin` and scan the QR code with the Steam app
+(Steam Guard -> scan). The bot then renews the token itself. See the README section
+"Automatic token renewal" for what that stores and how to revoke it.
+
 ## After the Nov 2026 Rust+ change
 
 Servers marked *legacy* in `!servers` were paired before the relay change. Pair them again

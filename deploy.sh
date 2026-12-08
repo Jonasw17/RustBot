@@ -18,6 +18,9 @@ else
 fi
 
 mkdir -p state
+# Credentials live here: keep them private to this user
+chmod 700 state
+[[ -f .env ]] && chmod 600 .env
 
 git fetch --quiet origin "$BRANCH"
 local_rev="$(git rev-parse HEAD)"

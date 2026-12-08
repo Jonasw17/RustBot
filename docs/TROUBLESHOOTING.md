@@ -8,6 +8,16 @@
 - The server may be offline or have Rust+ disabled.
 - If it keeps failing, pair the server again in-game.
 
+## Automatic renewal (`!steamlogin`) fails
+- `!whoami` shows the last error on the *Auto-renew* line.
+- *"Steam refused the stored login"* / *"did not accept the stored login"*: the Steam session
+  was revoked or expired. DM `!steamlogin` again.
+- *"Could not decrypt"*: `BOT_SECRET_KEY` (or `state/secret.key`) changed. DM `!steamlogin` again.
+- *"The Rust+ login page changed"* / *"unexpected page"*: Facepunch or Steam changed their login
+  flow. Use `pair.bat` + `!register` until the bot is updated.
+- *"Push notifications could not be re-registered"*: the token was renewed, but pairing and alarm
+  notifications may stop. Re-run `pair.bat` and `!register` to get fresh FCM credentials.
+
 ## "Could not connect ... directly" / server marked *legacy*
 Since the Nov 5, 2026 Rust update, servers refuse direct app-port connections. Pair the server
 again in-game (ESC -> Rust+ -> Pair) so the bot gets a relay id.

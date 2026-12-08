@@ -17,6 +17,7 @@ import discord
 from rustplus import RustError
 
 from devices import device_store, TYPE_LABELS
+from auto_renew import cmd_steamlogin, cmd_steamlogout
 from death_tracker import death_tracker, format_death_history_embed
 from grid_coordinates import describe_position, distance
 from multi_user_auth import (
@@ -148,6 +149,10 @@ async def handle_query(
         return response
     if cmd in ("settoken", "token"):
         return await cmd_settoken(ctx, user_manager, args)
+    if cmd in ("steamlogin", "autorenew"):
+        return await cmd_steamlogin(ctx, user_manager)
+    if cmd == "steamlogout":
+        return await cmd_steamlogout(ctx, user_manager)
     if cmd == "whoami":
         return await cmd_whoami(ctx, user_manager)
     if cmd == "users":
@@ -319,11 +324,14 @@ def cmd_help(topic: str = "") -> str:
             "3. In-game: **ESC -> Rust+ -> Pair** on a server - the bot connects automatically\n"
             "4. Pair smart devices in-game (hold E on the device -> Pair) - they appear in `!devices`\n\n"
             "The Rust+ auth token in that file lasts ~14 days. The bot DMs you before it expires; "
-            "just repeat steps 1-2 (servers and devices are kept)."
+            "just repeat steps 1-2 (servers and devices are kept).\n\n"
+            "**Auto-renew (optional):** DM `!steamlogin` once and scan the QR code with the Steam app. "
+            "The bot then renews the token itself. `!steamlogout` turns it off."
         )
     return (
         "**Rust+ Companion Bot** - prefix `!`  (`!help register` for setup)\n\n"
-        "**Account:** `register` (DM) - `settoken` (DM) - `whoami` - `unregister`\n"
+        "**Account:** `register` (DM) - `settoken` (DM) - `steamlogin` / `steamlogout` (DM, auto-renew) - "
+        "`whoami` - `unregister`\n"
         "**Servers:** `servers` - `change <name|#>` - `removeserver <name|#>`\n"
         "**Server:** `status` - `pop` - `time` - `map` - `wipe` - `uptime` - `say <msg>`\n"
         "**Team:** `team` - `online` - `offline` - `afk` - `alive [name]` - `leader [name]` - `deaths [name]`\n"

@@ -170,7 +170,8 @@ class MultiUserServerManager:
             if expires and expires < time.time():
                 raise ConnectionError(
                     "Your Rust+ auth token has **expired** (they last ~14 days).\n"
-                    "Re-run `pair.bat` and DM me `!register` with the new rustplus.config.json."
+                    "Re-run `pair.bat` and DM me `!register` with the new rustplus.config.json.\n"
+                    "Tip: `!steamlogin` (DM) makes the bot renew it automatically."
                 )
             return ServerDetails.facepunch(relay_id, token, steam_id, player_token)
 
