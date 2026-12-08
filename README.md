@@ -128,6 +128,22 @@ to log in to companion-rust.facepunch.com the same way the Rust+ app does. It ne
 password or Steam Guard codes. This is not an official API: if Facepunch or Steam change the login
 pages, renewal fails and the bot DMs you to fall back to `pair.bat` + `!register`.
 
+**TODO: not tested with a real account yet.** Tested live without an account: starting the QR
+login, Steam rejecting a bad token, and the Rust+ login redirect chain. Only covered by offline
+tests: the steps below. Check them on the first real `!steamlogin`:
+
+- [ ] `!steamlogin` shows the QR code, and approving it in the Steam app is picked up.
+- [ ] The immediate renewal succeeds. `!whoami` shows *Auto-renew: on* with no last error.
+- [ ] The new token works: `!status` connects to the server.
+- [ ] Push re-registration works: pairing a device in-game or triggering a Smart Alarm still
+      sends a notification after the renewal.
+- [ ] An automatic renewal about 3 days before expiry (around day 11) succeeds without any action.
+- [ ] `!steamlogout` clears it, and *RustBot (Discord)* can be removed under Steam's authorized
+      devices.
+
+If a step fails, `!whoami` shows the error. The current token keeps working until it expires,
+so nothing breaks right away.
+
 **Security.** That refresh token gives access to your Steam *web* account, not just Rust+.
 Trades and market listings still need confirmation in the Steam app.
 
