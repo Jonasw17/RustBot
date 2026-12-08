@@ -12,6 +12,8 @@ Entry point for the Rust+ Companion Bot.  Run: python main.py
     RAID_ALARM_SOUND=alarm.mp3    # optional: needs ffmpeg
     RAID_ALARM_TTS=0              # optional: 1 = Discord TTS for alarms
     STATUS_EMBED=1                # optional: 0 disables the live status embed
+    HUB_URL=wss://.../bot         # optional: web chat through Bot Hub
+    HUB_TOKEN=...                 # optional: this bot's token from the hub's BOT_TOKENS
 """
 
 import asyncio
@@ -35,6 +37,7 @@ from commands import handle_query
 from death_tracker import death_tracker, format_death_embed
 from devices import device_store, TYPE_LABELS
 from error_logger import setup_error_logging
+from hub_bridge import bind_hub
 from multi_user_auth import UserManager, server_display_name, fmt_remaining
 from raid_alarm import raid_alarm
 from rust_events import map_cache, event_tracker, time_tracker, team_activity
@@ -109,6 +112,7 @@ _recent_chat: dict = {}        # dedupe team chat across registered teammates
 _sent_to_game: dict = {}       # messages we sent, so we don't relay them back
 _status_messages: dict = {}
 _last_reconnect_try: dict = {}
+_hub_task = None             # Bot Hub web chat connection
 
 
 # ---------------------------------------------------------------------------
@@ -241,7 +245,7 @@ def _save_status_messages():
 
 @bot.event
 async def on_ready():
-    global _started
+    global _started, _hub_task
     log.info("Logged in as %s (ID: %s) - discord.py %s", bot.user, bot.user.id, discord.__version__)
     if _started:
         return  # on_ready fires again after gateway reconnects
@@ -270,6 +274,11 @@ async def on_ready():
     asyncio.create_task(_token_check_loop())
     if STATUS_EMBED:
         asyncio.create_task(_status_loop())
+
+    # Optional web chat through Bot Hub (HUB_URL + HUB_TOKEN in .env)
+    hub = bind_hub(bot, manager, user_manager)
+    if hub:
+        _hub_task = asyncio.create_task(hub.client.run(), name="bot-hub")
     log.info("Bot is ready.")
 
 

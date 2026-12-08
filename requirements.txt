@@ -10,6 +10,9 @@ PyNaCl>=1.5.0
 # since the Nov 5, 2026 Rust update (direct app-port connections are refused).
 rustplus>=6.2.1
 
+# Bot Hub web chat connection (hub_client.py); discord.py also needs it
+aiohttp>=3.9
+
 # Environment variable loader
 python-dotenv>=1.0.0
 
