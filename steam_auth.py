@@ -205,12 +205,12 @@ async def _steam_web_login(session: aiohttp.ClientSession, refresh_token: str) -
 
 # ── Rust+ login page (HTML helpers, testable offline) ─────────────────────────
 
-def is_allowed_url(url: str) -> bool:
+def is_allowed_url(url: str, hosts: frozenset | set = LOGIN_HOSTS) -> bool:
     try:
         parts = urlsplit(url)
     except ValueError:
         return False
-    return parts.scheme == "https" and (parts.hostname or "").lower() in LOGIN_HOSTS
+    return parts.scheme == "https" and (parts.hostname or "").lower() in hosts
 
 
 def extract_verification_token(html: str) -> Optional[str]:
@@ -329,10 +329,12 @@ def find_redirect_target(html: str, base_url: str) -> Optional[str]:
 
 # ── Rust+ login (network) ─────────────────────────────────────────────────────
 
-async def _request(session, method: str, url: str, data=None) -> tuple[int, Optional[str], str]:
-    """One hop without following redirects. Returns (status, absolute Location or None, body)."""
-    if not is_allowed_url(url):
-        raise SteamAuthError(f"Rust+ login: refusing to follow a redirect to {urlsplit(url).netloc or url[:40]}.")
+async def _request(session, method: str, url: str, data=None,
+                   hosts: frozenset | set = LOGIN_HOSTS) -> tuple[int, Optional[str], str]:
+    """One hop without following redirects. Returns (status, absolute Location or None, body).
+    Only https URLs on `hosts` are requested (Steam cookies must not leak elsewhere)."""
+    if not is_allowed_url(url, hosts):
+        raise SteamAuthError(f"Login: refusing to follow a redirect to {urlsplit(url).netloc or url[:40]}.")
     headers = {"User-Agent": USER_AGENT, "Accept": "text/html,application/json;q=0.9,*/*;q=0.8",
                "Accept-Language": "en-US,en;q=0.9"}
     if method == "POST" and urlsplit(url).hostname == "steamcommunity.com":

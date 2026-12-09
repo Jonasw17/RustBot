@@ -159,6 +159,33 @@ Trades and market listings still need confirmation in the Steam app.
 - Keep the server itself locked down (SSH keys only, updates): whoever can read `state/` and
   `.env` can use the login.
 
+## Rust Twitch drops (optional)
+
+Facepunch only sends Rust Twitch drops to Steam after you press **Check for Missing Drops** on
+<https://twitch.facepunch.com/connect>. Drops you leave too long expire. The bot can press that
+button for you every day:
+
+1. Once, by hand: on that page sign in with Steam **and** Twitch so the accounts are linked
+   (the bot has no Twitch login).
+2. DM the bot `!steamlogin` if you haven't already. It reuses that Steam login.
+3. `!drops on`. It checks right away, then every `DROPS_CHECK_HOURS` (default 24).
+
+`!drops` shows the last result, `!drops now` checks once, `!drops off` stops it. If a check
+fails twice in a row, the bot DMs you with the reason and keeps retrying every 3 hours.
+
+How it works: Steam session from the stored refresh token -> Facepunch's "Sign in with Steam"
+(Steam OpenID) -> the button on the signed-in page. No browser. Requests only go to
+twitch.facepunch.com and steamcommunity.com. Like the Rust+ renewal, this is not an official API.
+
+**TODO: not tested with a real account yet.** Tested live without an account: Facepunch's
+sign-in sends the bot to Steam, and an invalid or missing Steam login is reported correctly.
+The signed-in page and the button are only covered by offline tests. The button is found by its
+text, so check on the first real `!drops now`:
+
+- [ ] It ends with "Pressed **Check for Missing Drops**", and missing drops show up in Steam.
+- [ ] `!drops` shows what Facepunch answered. If it says "the page showed no message", Facepunch
+      may still have done it. Check the Steam inventory.
+
 ## Files
 
 ```
@@ -175,6 +202,7 @@ grid_coordinates.py         world coordinates -> grid (e.g. K15)
 status_embed.py             server status embed
 auto_renew.py               !steamlogin / !steamlogout, automatic Rust+ token renewal
 steam_auth.py               Steam QR login, Rust+ login, push registration (no browser)
+twitch_drops.py             !drops: daily "Check for Missing Drops" on twitch.facepunch.com
 secret_store.py             encryption at rest (BOT_SECRET_KEY) + private file writes
 game_data.py                downloaded game data lookups
 local_data.py               loads the editable data/*.toml files

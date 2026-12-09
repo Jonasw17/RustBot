@@ -210,6 +210,8 @@ class UserManager:
                 "paired_servers": existing.get("paired_servers", {}) if same_steam else {},
                 # Auto-renew login (encrypted Steam refresh token) survives re-registering
                 "steam_login": existing.get("steam_login") if same_steam else None,
+                # !drops settings (daily "Check for Missing Drops" on twitch.facepunch.com)
+                "twitch_drops": existing.get("twitch_drops") if same_steam else None,
                 # New FCM credentials = new push device; pair.bat already registered it
                 "push": {"expo_push_token": expo_push_token,
                          "token_hash": token_hash(auth_token) if auth_token and expo_push_token else None,
@@ -321,6 +323,18 @@ class UserManager:
             if not isinstance(user.get("push"), dict):
                 user["push"] = {}
             user["push"].update(fields)
+            self._save()
+
+    def drops_info(self, discord_id: str) -> dict:
+        user = self.get_user(discord_id) or {}
+        return dict(user.get("twitch_drops") or {})
+
+    def update_drops(self, discord_id: str, **fields) -> None:
+        user = self.get_user(discord_id)
+        if user:
+            if not isinstance(user.get("twitch_drops"), dict):
+                user["twitch_drops"] = {}
+            user["twitch_drops"].update(fields)
             self._save()
 
     def fcm_token(self, discord_id: str) -> Optional[str]:
