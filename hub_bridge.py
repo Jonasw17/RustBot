@@ -34,6 +34,7 @@ DISCORD_ONLY = {"register", "settoken", "token", "steamlogin", "autorenew", "ste
 # (group, name, usage, description) - shown as clickable commands on the page
 COMMANDS = [
     ("Account", "whoami", "", "Your registration and token status"),
+    ("Account", "drops", "[on|off|now]", "Rust Twitch drops: press Check for Missing Drops"),
     ("Servers", "servers", "", "Your paired servers"),
     ("Servers", "change", "<name|#>", "Switch the active server"),
     ("Servers", "removeserver", "<name|#>", "Forget a server"),

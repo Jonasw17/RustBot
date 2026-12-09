@@ -18,6 +18,7 @@ from rustplus import RustError
 
 from devices import device_store, TYPE_LABELS
 from auto_renew import cmd_steamlogin, cmd_steamlogout
+from twitch_drops import cmd_drops
 from death_tracker import death_tracker, format_death_history_embed
 from grid_coordinates import describe_position, distance
 from multi_user_auth import (
@@ -153,6 +154,8 @@ async def handle_query(
         return await cmd_steamlogin(ctx, user_manager)
     if cmd == "steamlogout":
         return await cmd_steamlogout(ctx, user_manager)
+    if cmd in ("drops", "twitchdrops"):
+        return await cmd_drops(args, discord_id or (str(ctx.author.id) if ctx else None), user_manager)
     if cmd == "whoami":
         return await cmd_whoami(ctx, user_manager)
     if cmd == "users":
@@ -326,12 +329,15 @@ def cmd_help(topic: str = "") -> str:
             "The Rust+ auth token in that file lasts ~14 days. The bot DMs you before it expires; "
             "just repeat steps 1-2 (servers and devices are kept).\n\n"
             "**Auto-renew (optional):** DM `!steamlogin` once and scan the QR code with the Steam app. "
-            "The bot then renews the token itself. `!steamlogout` turns it off."
+            "The bot then renews the token itself. `!steamlogout` turns it off.\n\n"
+            "**Rust Twitch drops (optional):** link Steam + Twitch once on <https://twitch.facepunch.com/connect>, "
+            "then `!drops on`. Using your `!steamlogin`, the bot presses *Check for Missing Drops* there every "
+            "day, so drops you claimed on Twitch reach your Steam inventory."
         )
     return (
         "**Rust+ Companion Bot** - prefix `!`  (`!help register` for setup)\n\n"
         "**Account:** `register` (DM) - `settoken` (DM) - `steamlogin` / `steamlogout` (DM, auto-renew) - "
-        "`whoami` - `unregister`\n"
+        "`whoami` - `unregister` - `drops [on|off|now]` (Rust Twitch drops)\n"
         "**Servers:** `servers` - `change <name|#>` - `removeserver <name|#>`\n"
         "**Server:** `status` - `pop` - `time` - `map` - `wipe` - `uptime` - `say <msg>`\n"
         "**Team:** `team` - `online` - `offline` - `afk` - `alive [name]` - `leader [name]` - `deaths [name]`\n"

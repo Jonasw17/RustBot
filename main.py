@@ -33,6 +33,7 @@ from rustplus import RustError
 import game_data
 import secret_store
 from auto_renew import renewer
+from twitch_drops import checker as drops_checker
 from commands import handle_query
 from death_tracker import death_tracker, format_death_embed
 from devices import device_store, TYPE_LABELS
@@ -106,6 +107,7 @@ secret_store.harden_permissions("users.json", "secret.key", ".env", "rustplus.co
 user_manager = UserManager()
 manager = MultiUserServerManager(user_manager)
 renewer.configure(user_manager, lambda uid, text: _dm(uid, text))
+drops_checker.configure(user_manager, lambda uid, text: _dm(uid, text))
 
 _started = False
 _recent_chat: dict = {}        # dedupe team chat across registered teammates
@@ -560,6 +562,10 @@ async def _token_check_loop():
             await renewer.check_all()
         except Exception as e:
             log.error("Auto-renew check failed: %s", e, exc_info=True)
+        try:
+            await drops_checker.check_all()
+        except Exception as e:
+            log.error("Twitch drops check failed: %s", e, exc_info=True)
         for uid in user_manager.all_user_ids():
             if renewer.enabled(uid) and not renewer.failing(uid):
                 continue  # auto-renew handles it (and DMs on repeated failure)
