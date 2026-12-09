@@ -177,14 +177,10 @@ How it works: Steam session from the stored refresh token -> Facepunch's "Sign i
 (Steam OpenID) -> the button on the signed-in page. No browser. Requests only go to
 twitch.facepunch.com and steamcommunity.com. Like the Rust+ renewal, this is not an official API.
 
-**TODO: not tested with a real account yet.** Tested live without an account: Facepunch's
-sign-in sends the bot to Steam, and an invalid or missing Steam login is reported correctly.
-The signed-in page and the button are only covered by offline tests. The button is found by its
-text, so check on the first real `!drops now`:
-
-- [ ] It ends with "Pressed **Check for Missing Drops**", and missing drops show up in Steam.
-- [ ] `!drops` shows what Facepunch answered. If it says "the page showed no message", Facepunch
-      may still have done it. Check the Steam inventory.
+**Tested with a real account (Dec 2026):** `!drops on` signed in, pressed the button, and a
+claimed drop arrived in the Steam inventory. The button is found by its text ("missing drops"),
+so if Facepunch redesigns the page the check fails and the bot DMs you. If `!drops` says "the
+page showed no message", Facepunch may still have done it. Check the Steam inventory.
 
 ## Files
 
