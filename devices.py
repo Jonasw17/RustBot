@@ -223,6 +223,17 @@ class DeviceStore:
             dev.update(fields)
             self._save()
 
+    def clear_server(self, server_key: str) -> Dict[str, List[str]]:
+        """Forget every user's devices on a server (after a wipe). Returns {discord_id: [names]}."""
+        removed = {}
+        for uid, servers in self._data.items():
+            devices = servers.pop(server_key, None)
+            if devices:
+                removed[uid] = sorted(d["name"] for d in devices.values())
+        if removed:
+            self._save()
+        return removed
+
     def move_server(self, discord_id: str, old_key: str, new_key: str):
         """Called when a legacy ip:port server is upgraded to a relay key."""
         servers = self._data.get(str(discord_id), {})

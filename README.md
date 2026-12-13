@@ -39,6 +39,8 @@ What this means for the bot:
    RAID_ALARM_SOUND=alarm.mp3      # optional: needs ffmpeg on PATH
    RAID_ALARM_TTS=0                # optional: 1 = Discord text-to-speech for alarms
    STATUS_EMBED=1                  # optional: 0 = no live status embed
+   UPKEEP_WARN_HOURS=24,6,1        # optional: TC upkeep warning thresholds in hours
+   TIMEZONE=Europe/Brussels        # optional: where a day starts for !peak (default: bot's clock)
    ```
    In the Discord developer portal, enable the **Message Content** and **Server Members** intents.
 
@@ -69,11 +71,16 @@ What this means for the bot:
 | Oil rigs | `!large` / `!small` show whether the rig was triggered and when the crate unlocks. |
 | Raid alarm | Power a paired **Smart Alarm** from a sensor. The bot DMs you, posts in the channel, and can play a sound in voice. Turn the DMs on or off with `!raidalarm on\|off`. |
 | Deaths | Team deaths are posted with their grid location. `!deaths [name]` shows history. |
-| Storage / TC | `!viewsm <name>` shows contents with item names. You get a notification when contents change. `!tc` shows Tool Cupboard upkeep (put a Storage Monitor on the TC), with a warning below 6h. |
+| Storage / TC | `!viewsm <name>` shows contents with item names. You get a notification when contents change. `!tc` shows Tool Cupboard upkeep (put a Storage Monitor on the TC). The bot warns in the notification channel and in team chat when upkeep drops below 24h, 6h and 1h, and when the base starts decaying (`UPKEEP_WARN_HOURS`). |
+| Vending machines | `!vend <item>` lists shops selling it (cheapest first, with grid) and shops that pay with it. `!vend watch <item> [max scrap each]` DMs you when a shop starts selling it. `!vend watches`, `!vend unwatch <item\|all>`. |
+| Stock alerts | `!stockalert <monitor> <item> <amount>` (e.g. `!stockalert tc frags 2k`) warns in the notification channel when that item in a Storage Monitor's box drops below the amount. `!stockalerts` lists them, `... <item> off` removes one. |
+| Population | `!peak [days]` shows the peak players, peak queue and average per day (recorded every 30s while connected), and compares this week's daily peak with last week's. `!queuealert 20` DMs you when the queue drops below 20. |
+| Wipes | When a server wipes, the bot removes its paired devices (they're gone with the map) and clears death history. It posts and DMs what was removed. Vending watches, queue alerts and population history are kept. |
+| Automations | `!auto turrets on` turns the Smart Switch `turrets` on the moment any of your Smart Alarms goes off. Options: `!auto lights on alarm front` (only when the alarm whose in-game name contains "front" fires) and `!auto turrets on for 30m` (switch back after 30 minutes). The bot reads each switch back to confirm it changed and posts the result. `!auto` lists rules, `!auto <switch> clear` removes one, and `!auto test` runs them now. Only works while the bot is connected to that server. Door state can't be read through Rust+, so doors aren't included. |
 | Switches | `!sson`, `!ssoff`, `!sstoggle <name>`, `!ss <name>` (state) |
 | Team | `!team`, `!online`, `!offline`, `!afk` (based on movement), `!alive`, `!leader <name>` |
 | Chat relay | Team chat is mirrored to `CHAT_RELAY_CHANNEL_ID`. Messages typed in that channel are sent to the game. `!say <msg>` also sends to team chat. |
-| In-game commands | Type `!pop`, `!time`, `!events`, `!heli`, `!cargo`, `!large`, `!vendor`, `!online`, `!afk`, `!deaths`, `!sson <name>`, `!tc` or `!timer 10m text` in team chat. The bot replies in chat. |
+| In-game commands | Type `!pop`, `!time`, `!events`, `!heli`, `!cargo`, `!large`, `!vendor`, `!online`, `!afk`, `!deaths`, `!sson <name>`, `!tc`, `!vend <item>` or `!timer 10m text` in team chat. The bot replies in chat. |
 | Game info | `!craft`, `!research`, `!recycle`, `!decay`, `!upkeep`, `!item`, `!cctv`, `!carmodules` |
 | Timers | `!timer add 15m Furnace`, `!timers`, `!timer remove <id>` |
 
@@ -128,15 +135,14 @@ to log in to companion-rust.facepunch.com the same way the Rust+ app does. It ne
 password or Steam Guard codes. This is not an official API: if Facepunch or Steam change the login
 pages, renewal fails and the bot DMs you to fall back to `pair.bat` + `!register`.
 
-**TODO: not tested with a real account yet.** Tested live without an account: starting the QR
-login, Steam rejecting a bad token, and the Rust+ login redirect chain. Only covered by offline
-tests: the steps below. Check them on the first real `!steamlogin`:
+**Partly tested with a real account (Dec 2026).** The first four steps work. The last two still
+need checking:
 
-- [ ] `!steamlogin` shows the QR code, and approving it in the Steam app is picked up.
-- [ ] The immediate renewal succeeds. `!whoami` shows *Auto-renew: on* with no last error.
-- [ ] The new token works: `!status` connects to the server.
-- [ ] Push re-registration works: pairing a device in-game or triggering a Smart Alarm still
-      sends a notification after the renewal.
+- [x] `!steamlogin` shows the QR code, and approving it in the Steam app is picked up.
+- [x] The immediate renewal succeeds. `!whoami` shows *Auto-renew: on* with no last error.
+- [x] The new token works: `!status` connects to the server.
+- [x] Push re-registration works: pairing a server in-game still sends a notification after the
+      renewal.
 - [ ] An automatic renewal about 3 days before expiry (around day 11) succeeds without any action.
 - [ ] `!steamlogout` clears it, and *RustBot (Discord)* can be removed under Steam's authorized
       devices.
@@ -177,12 +183,10 @@ How it works: Steam session from the stored refresh token -> Facepunch's "Sign i
 (Steam OpenID) -> the button on the signed-in page. No browser. Requests only go to
 twitch.facepunch.com and steamcommunity.com. Like the Rust+ renewal, this is not an official API.
 
-**TODO: not tested with a real account yet.** Tested live without an account: Facepunch's
-sign-in sends the bot to Steam, and an invalid or missing Steam login is reported correctly.
-The signed-in page and the button are only covered by offline tests. The button is found by its
-text, so check on the first real `!drops now`:
+**Tested with a real account (Dec 2026).** The button is found by its text, so if Facepunch
+changes the page, `!drops` reports it.
 
-- [ ] It ends with "Pressed **Check for Missing Drops**", and missing drops show up in Steam.
+- [x] It ends with "Pressed **Check for Missing Drops**", and missing drops show up in Steam.
 - [ ] `!drops` shows what Facepunch answered. If it says "the page showed no message", Facepunch
       may still have done it. Check the Steam inventory.
 
@@ -197,6 +201,9 @@ devices.py                  paired switches / alarms / storage monitors (devices
 rust_events.py              marker types, event + oil rig tracking, in-game time, AFK
 raid_alarm.py               Smart Alarm alerts (DM, channel, voice)
 storage_monitor.py          storage contents, change detection, TC upkeep
+automations.py              !auto: Smart Switch rules triggered by Smart Alarms
+server_watch.py             wipe detection, daily population history (!peak), queue alerts
+vending.py                  !vend: vending machine search + price alerts (vend_watches.json)
 death_tracker.py            team death detection + history
 grid_coordinates.py         world coordinates -> grid (e.g. K15)
 status_embed.py             server status embed

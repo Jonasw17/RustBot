@@ -12,6 +12,8 @@ Entry point for the Rust+ Companion Bot.  Run: python main.py
     RAID_ALARM_SOUND=alarm.mp3    # optional: needs ffmpeg
     RAID_ALARM_TTS=0              # optional: 1 = Discord TTS for alarms
     STATUS_EMBED=1                # optional: 0 disables the live status embed
+    UPKEEP_WARN_HOURS=24,6,1      # optional: TC upkeep warning thresholds (hours)
+    TIMEZONE=Europe/Brussels      # optional: day boundaries for !peak (default: bot's clock)
     HUB_URL=wss://.../bot         # optional: web chat through Bot Hub
     HUB_TOKEN=...                 # optional: this bot's token from the hub's BOT_TOKENS
 """
@@ -33,6 +35,7 @@ from rustplus import RustError
 import game_data
 import secret_store
 from auto_renew import renewer
+from automations import runner as automation_runner
 from twitch_drops import checker as drops_checker
 from commands import handle_query
 from death_tracker import death_tracker, format_death_embed
@@ -44,8 +47,10 @@ from raid_alarm import raid_alarm
 from rust_events import map_cache, event_tracker, time_tracker, team_activity
 from server_manager_multiuser import MultiUserServerManager
 from status_embed import build_server_status_embed
-from storage_monitor import read_storage, diff_items, fmt_upkeep, UPKEEP_WARN_SECS
+from server_watch import wipe_watch, pop_history, queue_alerts
+from storage_monitor import read_storage, diff_items, fmt_upkeep, next_upkeep_level, check_stock_alerts
 from timers import timer_manager
+from vending import vend_store, vend_tracker
 
 # ---------------------------------------------------------------------------
 # Logging / environment
@@ -108,6 +113,8 @@ user_manager = UserManager()
 manager = MultiUserServerManager(user_manager)
 renewer.configure(user_manager, lambda uid, text: _dm(uid, text))
 drops_checker.configure(user_manager, lambda uid, text: _dm(uid, text))
+automation_runner.configure(lambda uid, skey: _automation_socket(uid, skey),
+                            lambda uid, text: _notify(f"<@{uid}> {text}"))
 
 _started = False
 _recent_chat: dict = {}        # dedupe team chat across registered teammates
@@ -365,13 +372,42 @@ async def _on_entity_paired(discord_id: str, server: dict, entity_id: int, entit
 
 async def _on_alarm(discord_id: str, server, title: str, message: str):
     name = server_display_name(server) if server else "Rust server"
-    await raid_alarm.trigger(bot, discord_id, name, title, message,
-                             NOTIFY_CHANNEL_ID, VOICE_CHANNEL_ID, RAID_ALARM_TTS)
+
+    async def run_automations():
+        # Switch turrets / lights first - every second counts
+        try:
+            skey = server["key"] if server else manager.get_active_server_key(discord_id)
+            result = await automation_runner.on_alarm(discord_id, skey, title)
+            if result:
+                await _notify(f"{result}  _({name})_")
+        except Exception as e:
+            log.error("Automations for %s failed: %s", discord_id, e, exc_info=True)
+
+    await asyncio.gather(
+        run_automations(),
+        raid_alarm.trigger(bot, discord_id, name, title, message,
+                           NOTIFY_CHANNEL_ID, VOICE_CHANNEL_ID, RAID_ALARM_TTS))
+
+
+async def _automation_socket(discord_id: str, server_key: str):
+    """Live socket for the user's server, or None when they're on another server / offline."""
+    active = manager.get_active_server_for_user(discord_id)
+    if not active or active["key"] != server_key:
+        return None
+    try:
+        return await manager.get_live_socket(discord_id)
+    except Exception as e:
+        log.warning("Automation: no connection for %s: %s", discord_id, e)
+        return None
 
 
 async def _on_server_key_changed(discord_id: str, old_key: str, new_key: str):
     log.info("Moving data for %s from %s to %s", discord_id, old_key, new_key)
     device_store.move_server(discord_id, old_key, new_key)
+    vend_store.move_server(discord_id, old_key, new_key)
+    queue_alerts.move_server(discord_id, old_key, new_key)
+    wipe_watch.move_server(old_key, new_key)
+    pop_history.move_server(old_key, new_key)
     death_tracker.move_server(old_key, new_key)
 
 
@@ -468,11 +504,25 @@ async def _poll_loop():
     while not bot.is_closed():
         for skey, server, uid, socket in list(_one_socket_per_server()):
             try:
+                info = await socket.get_info()
+                if not isinstance(info, RustError):
+                    if wipe_watch.check(skey, info.wipe_time):
+                        map_cache.invalidate(skey)
+                        await _on_wipe(skey, server)
+                    pop_history.record(skey, info.players, info.max_players, info.queued_players,
+                                       info.wipe_time)
+                    for to_uid, below in queue_alerts.update(skey, info.queued_players):
+                        await _dm(to_uid, f"[Queue] **{server_display_name(server)}**: queue is down to "
+                                          f"**{info.queued_players}** (below {below}) - "
+                                          f"{info.players}/{info.max_players} online.")
                 map_data = await map_cache.get(skey, socket)
                 markers = await socket.get_markers()
                 if not isinstance(markers, RustError):
                     for text in event_tracker.update(skey, markers, map_data):
                         await _notify(f"[Event] {text}  _({server_display_name(server)})_")
+                    for to_uid, text in vend_tracker.update(skey, markers, map_data["size"], vend_store,
+                                                            server_display_name(server)):
+                        await _dm(to_uid, text)
 
                 team = await socket.get_team_info()
                 if not isinstance(team, RustError):
@@ -511,16 +561,53 @@ async def _storage_loop():
                 await _notify(f"[Storage] **{dev['name']}** changed: {text[:1500]}  "
                               f"_({server_display_name(server)})_")
             if data["is_tc"]:
-                secs = data["upkeep_secs"] or 0
-                low = secs < UPKEEP_WARN_SECS
-                if low and not dev.get("upkeep_warned"):
-                    await _notify(f"[Upkeep] <@{uid}> TC **{dev['name']}** upkeep: {fmt_upkeep(secs)} - "
-                                  "add resources!")
-                    updates["upkeep_warned"] = True
-                elif not low and dev.get("upkeep_warned"):
-                    updates["upkeep_warned"] = False
+                await _check_upkeep(uid, server, dev, data["upkeep_secs"] or 0, updates)
+            if dev.get("stock_alerts"):
+                alerts = {k: dict(v) for k, v in dev["stock_alerts"].items()}
+                for item, qty, below in check_stock_alerts(alerts, data["by_id"]):
+                    await _notify(f"[Stock] <@{uid}> **{dev['name']}**: {item} is down to **{qty:,}** "
+                                  f"(alert below {below:,})  _({server_display_name(server)})_")
+                updates["stock_alerts"] = alerts
             device_store.update(uid, skey, dev["name"], **updates)
         await asyncio.sleep(STORAGE_INTERVAL)
+
+
+async def _on_wipe(skey: str, server: dict):
+    """The map was wiped: paired devices no longer exist, old deaths don't matter."""
+    name = server_display_name(server)
+    removed = device_store.clear_server(skey)
+    death_tracker.clear_history(skey)
+    log.info("Wipe detected on %s - removed devices: %s", name, removed)
+    text = f"[Wipe] **{name}** was wiped. Death history cleared"
+    if removed:
+        text += ", and these paired devices were removed (they're gone with the map): " + "; ".join(
+            f"<@{uid}> {', '.join(names)}" for uid, names in removed.items())
+    await _notify(text + ". Vending watches, queue alerts and population history are kept.")
+    for uid, names in removed.items():
+        await _dm(uid, f"**{name}** wiped - I removed your paired devices ({', '.join(names)}). "
+                       "Pair the new ones in-game and they're added automatically.")
+
+
+async def _check_upkeep(uid: str, server: dict, dev: dict, secs: float, updates: dict):
+    """Warn once per threshold crossed (UPKEEP_WARN_HOURS) and when the base starts decaying.
+    Topping the TC up re-arms the warnings."""
+    previous = dev.get("upkeep_level", 0)
+    level, warn = next_upkeep_level(previous, secs)
+    if level != previous:
+        updates["upkeep_level"] = level
+    if not warn:
+        return
+    if secs <= 0:
+        text, game = (f"TC **{dev['name']}** is **DECAYING** - no upkeep left!",
+                      f"TC {dev['name']} is DECAYING - no upkeep left!")
+    else:
+        text, game = (f"TC **{dev['name']}** upkeep: **{fmt_upkeep(secs)}** left - add resources!",
+                      f"TC {dev['name']} upkeep: {fmt_upkeep(secs)} left - add resources!")
+    await _notify(f"[Upkeep] <@{uid}> {text}  _({server_display_name(server)})_")
+    try:
+        await _send_team_chat(manager.get_socket_for_user(uid), f"{BOT_CHAT_PREFIX} {game}")
+    except Exception as e:
+        log.debug("Upkeep team chat warning failed: %s", e)
 
 
 async def _status_loop():

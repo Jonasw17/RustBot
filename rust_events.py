@@ -94,6 +94,9 @@ class MapCache:
         self._cache[server_key] = entry
         return entry
 
+    def invalidate(self, server_key: str):
+        self._cache.pop(server_key, None)
+
 
 map_cache = MapCache()
 
@@ -212,7 +215,8 @@ class EventTracker:
                 if heli_gone:
                     msgs.append(f"**Patrol Helicopter was taken down** at {where}.")
                 else:
-                    msgs.append(f"Explosion at {where} (Bradley / heli / raid?).")
+                    # Rust+ only shows these for a destroyed Bradley / heli, never for raids
+                    msgs.append(f"Explosion at {where} (Bradley or heli destroyed).")
             elif mtype == LOCKED_CRATE:
                 rig = nearest_rig(x, y, rigs, OIL_RIG_CRATE_DISTANCE)
                 if rig:

@@ -13,6 +13,14 @@
 - Live status embed edited in place
 - Chat relay (team chat <-> Discord)
 - Game data downloaded from rustplusplus instead of hand-written tables
+- Automatic Rust+ token renewal (`!steamlogin`): QR login, renewal, pairing confirmed live
+- Rust Twitch drops (`!drops`): Check for Missing Drops confirmed live
+- TC upkeep warnings at 24h / 6h / 1h / decaying, in channel + team chat (`UPKEEP_WARN_HOURS`)
+- Vending machine search + price alerts (`!vend <item>`, `!vend watch <item> [max scrap]`)
+- Wipe detection: removes paired devices + death history for that server
+- Stock alerts per Storage Monitor (`!stockalert <monitor> <item> <amount>`)
+- Population history per day (`!peak`) + queue alert DM (`!queuealert 20`)
+- Automations: Smart Alarm -> Smart Switch on/off (`!auto turrets on [alarm <name>] [for 30m]`)
 
 #### TO TEST (needs a live server)
 
@@ -22,11 +30,19 @@
 - In-game `!pop` in team chat -> bot replies
 - Oil rig trigger detection (CH47 spawn near rig)
 - `!afk` after a few minutes of data
+- First unattended token renewal (~3 days before expiry, around Dec 19) -> `!whoami` clean
+- `!steamlogout` clears the login; RustBot (Discord) removable under Steam authorized devices
+- `!vend <item>` against real shops: prices, grid, shop names, BP listings
+- `!vend watch <item>` -> DM when a shop starts selling it
+- TC upkeep warnings fire once per threshold (channel ping + team chat), not every minute
+- Next wipe -> devices removed + channel post + DM (and no false wipe on a normal restart)
+- `!stockalert` on a real box -> one warning when it drops below, again after refilling
+- `!peak` after a few days; set TIMEZONE=Europe/Brussels in .env
+- `!queuealert 20` -> DM when the queue drops below 20
+- `!auto turrets on` + trigger a Smart Alarm -> switch turns on, result posted; `!auto test`
 
 #### TODO
 
 - camera pictures? (rustplus `get_camera_manager`, https://github.com/liamcottle/rustplus.js/blob/master/camera.js)
 - Clan chat / clan info (rustplus 6.2 `get_clan_info`)
-- Vending machine search (`!vend <item>` using vending machine markers' sell orders)
 - Verify vehicle vendor prices in `data/prices/vehicles.toml` in-game
-- Maybe AI integration

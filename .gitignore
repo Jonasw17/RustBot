@@ -39,3 +39,7 @@ secret.key
 
 # deploy.sh: keep the container down on purpose
 PAUSED
+vend_watches.json
+wipes.json
+pop_history.json
+queue_alerts.json

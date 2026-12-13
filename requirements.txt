@@ -21,3 +21,6 @@ tomli>=2.0; python_version < "3.11"
 
 # QR code for the Steam login (!steamlogin, automatic token renewal)
 qrcode>=7.4
+
+# Time zone database for TIMEZONE=Europe/Brussels (!peak days), in case the OS has none
+tzdata>=2024.1

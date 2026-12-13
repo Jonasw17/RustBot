@@ -35,6 +35,9 @@ from server_manager_multiuser import MultiUserServerManager
 from status_embed import build_server_status_embed, _fmt_time_val
 from storage_monitor import read_storage, format_storage_embed, fmt_upkeep
 from timers import timer_manager
+from vending import cmd_vend, WRITE_SUBCOMMANDS as VEND_WRITE_SUBCOMMANDS
+from server_watch import pop_history, format_peak, cmd_queuealert
+from automations import cmd_auto
 import game_data
 import local_data
 
@@ -47,7 +50,7 @@ INGAME_COMMANDS = {
     "pop", "players", "time", "wipe", "events", "heli", "cargo", "chinook", "large", "small",
     "vendor", "online", "offline", "afk", "alive", "deaths", "sson", "ssoff", "ss", "tc",
     "timer", "timers", "craft", "recycle", "research", "decay", "upkeep", "cctv", "help",
-    "uptime", "leader",
+    "uptime", "leader", "vend", "peak",
 }
 
 # Commands that need a live Rust+ connection
@@ -56,7 +59,7 @@ LIVE_COMMANDS = {
     "team", "time", "map", "events", "wipe", "uptime", "heli", "cargo", "chinook",
     "large", "small", "vendor", "say",
     "sson", "ssoff", "sstoggle", "ss", "viewsm", "storage", "sm", "tc",
-    "deaths", "cleardeaths",
+    "deaths", "cleardeaths", "vend", "vending",
 }
 
 
@@ -141,6 +144,9 @@ async def handle_query(
 
     if source == "ingame" and cmd not in INGAME_COMMANDS:
         return None
+    if source == "ingame" and cmd == "vend" and args.split(None, 1)[:1] and \
+            args.split(None, 1)[0].lower() in VEND_WRITE_SUBCOMMANDS:
+        return "Vending watches are set from Discord: !vend watch <item> [max scrap each]"
 
     # Account
     if cmd == "register":
@@ -199,7 +205,8 @@ async def handle_query(
     account_cmds = {"servers", "server", "change", "connect", "use", "removeserver", "delserver",
                     "rmserver", "devices", "smartitems", "switches", "alarms", "sms", "addswitch",
                     "addalarm", "addsm", "removedevice", "rmdevice", "removeswitch", "deletesm",
-                    "removesm", "rename", "raidalarm"}
+                    "removesm", "rename", "raidalarm", "stockalert", "stockalerts", "peak",
+                    "pophistory", "queuealert", "auto", "automation", "automations"}
     if (cmd in account_cmds or cmd in LIVE_COMMANDS) and not registered:
         return ("**Not registered.**\nDM the bot `!register` with your `rustplus.config.json` "
                 "attached. Use `!help register` for details.")
@@ -238,6 +245,15 @@ async def handle_query(
             if len(p) != 2:
                 return "Usage: `!rename <old name> <new name>`"
             return device_store.rename(discord_id, skey, p[0], p[1])[1]
+        if cmd in ("stockalert", "stockalerts"):
+            return cmd_stockalert(args, discord_id, active)
+        if cmd in ("peak", "pophistory"):
+            days = int(args) if args.isdigit() and 1 <= int(args) <= 60 else 14
+            return format_peak(pop_history, skey, server_display_name(active), days)
+        if cmd in ("auto", "automation", "automations"):
+            return await cmd_auto(args, discord_id, active, server_display_name(active))
+        if cmd == "queuealert":
+            return cmd_queuealert(args, discord_id, skey, server_display_name(active))
         if cmd == "raidalarm":
             count = len(device_store.list(discord_id, skey, "alarm"))
             return await cmd_raidalarm(args, discord_id, user_manager, count)
@@ -342,18 +358,24 @@ def cmd_help(topic: str = "") -> str:
         "**Server:** `status` - `pop` - `time` - `map` - `wipe` - `uptime` - `say <msg>`\n"
         "**Team:** `team` - `online` - `offline` - `afk` - `alive [name]` - `leader [name]` - `deaths [name]`\n"
         "**Events:** `events` - `heli` - `cargo` - `chinook` - `large` - `small` - `vendor`\n"
+        "**Vending:** `vend <item>` (who sells / buys it) - `vend watch <item> [max scrap each]` (DM alert) - "
+        "`vend unwatch <item|all>` - `vend watches`\n"
         "**Devices:** `devices` - `sson|ssoff|sstoggle <name>` - `ss <name>` - `rename <old> <new>` - "
         "`removedevice <name>`\n"
         "   add manually: `addswitch|addalarm|addsm <name> <entity_id>`\n"
-        "**Storage / TC:** `sms` - `viewsm <name>` - `tc [name]` (upkeep left)\n"
+        "**Storage / TC:** `sms` - `viewsm <name>` - `tc [name]` (upkeep left) - "
+        "`stockalert <monitor> <item> <amount|off>` - `stockalerts`\n"
+        "**Population:** `peak [days]` (daily peak / queue) - `queuealert <n|off>` (DM when queue < n)\n"
         "**Raid alarm:** `raidalarm [on|off|status]` (uses paired Smart Alarms)\n"
+        "**Automations:** `auto <switch> on|off [alarm <name>] [for 30m]` (when an alarm goes off) - "
+        "`auto <switch> clear` - `auto` (list) - `auto test`\n"
         "**Timers:** `timer add 15m <text>` - `timer remove <id>` - `timers`\n"
         "**Info:** `craft` - `recycle` - `research` - `decay` - `upkeep` - `item` - `cctv` - "
         "`vehicles` - `carmodules` - `price <item>` - `prices` - `fragments`\n"
         "**Data:** edit `data/*.toml`, then `reloaddata` (needs Manage Server)\n"
         "**Utility:** `clear [n|all]`\n\n"
         "In-game team chat: `!pop` `!time` `!events` `!heli` `!cargo` `!large` `!small` `!vendor` "
-        "`!online` `!afk` `!deaths` `!sson/ssoff <name>` `!tc` `!timer`"
+        "`!online` `!afk` `!deaths` `!sson/ssoff <name>` `!tc` `!timer` `!vend <item>`"
     )
 
 
@@ -448,6 +470,56 @@ async def _cmd_tc(args: str, socket, active: dict, discord_id: str) -> str:
     if not lines:
         return "None of your storage monitors are attached to a Tool Cupboard."
     return f"**Tool Cupboard upkeep - {server_display_name(active)}**\n" + "\n".join(lines)
+
+
+def _parse_amount(text: str) -> Optional[int]:
+    """'5000', '5,000', '5k', '1.5k' -> int."""
+    t = text.lower().replace(",", "").replace("_", "")
+    mult = 1000 if t.endswith("k") else 1
+    try:
+        value = int(float(t.rstrip("k")) * mult)
+    except ValueError:
+        return None
+    return value if value > 0 else None
+
+
+def cmd_stockalert(args: str, discord_id: str, active: dict) -> str:
+    """!stockalert <monitor> <item> <amount|off>  /  !stockalerts"""
+    skey = active["key"]
+    parts = args.split()
+    if not parts or parts[0].lower() == "list":
+        lines = [f"> **{d['name']}**: " + ", ".join(f"{a['name']} < {a['below']:,}" + (" (LOW)" if a.get("low") else "")
+                                                  for a in d["stock_alerts"].values())
+                 for d in device_store.list(discord_id, skey, "storage") if d.get("stock_alerts")]
+        if not lines:
+            return ("No stock alerts. Example: `!stockalert loot sulfur 5k` warns when the box called `loot` "
+                    "drops below 5,000 sulfur.")
+        return f"**Stock alerts - {server_display_name(active)}**\n" + "\n".join(lines)
+    if len(parts) < 3:
+        return "Usage: `!stockalert <monitor> <item> <amount|off>` e.g. `!stockalert tc metal fragments 2000`"
+    dev, err = _find_device(discord_id, active, parts[0], "storage")
+    if err:
+        return err
+    item_q, amount_raw = " ".join(parts[1:-1]), parts[-1].lower()
+    if not game_data.is_loaded():
+        return "Item data isn't loaded yet - try again in a minute."
+    iid = game_data.exact_item(item_q) or game_data.find_item(item_q)
+    if iid is None:
+        return f"No item called `{item_q}`."
+    name = game_data.item_name(iid)
+    alerts = {k: dict(v) for k, v in (dev.get("stock_alerts") or {}).items()}
+    if amount_raw in ("off", "remove", "stop"):
+        if not alerts.pop(str(iid), None):
+            return f"No stock alert for **{name}** on **{dev['name']}**."
+        device_store.update(discord_id, skey, dev["name"], stock_alerts=alerts)
+        return f"Stock alert for **{name}** on **{dev['name']}** removed."
+    amount = _parse_amount(amount_raw)
+    if amount is None:
+        return f"`{parts[-1]}` isn't an amount. Use e.g. `5000`, `5k` or `off`."
+    alerts[str(iid)] = {"name": name, "below": amount, "low": False}
+    device_store.update(discord_id, skey, dev["name"], stock_alerts=alerts)
+    return (f"I'll warn when **{name}** in **{dev['name']}** drops below **{amount:,}** "
+            "(checked every minute; if it's already below, you get the warning on the next check).")
 
 
 # ── Info commands ─────────────────────────────────────────────────────────────
@@ -553,6 +625,13 @@ async def _dispatch_live(cmd: str, args: str, socket, active: dict, discord_id: 
         mtype = {"heli": PATROL_HELI, "cargo": CARGO_SHIP, "chinook": CH47,
                  "vendor": TRAVELLING_VENDOR}[cmd]
         return _cmd_single_event(mtype, markers, map_data, skey, name)
+
+    if cmd in ("vend", "vending"):
+        markers = await socket.get_markers()
+        if isinstance(markers, RustError):
+            return f"Error: {markers.reason}"
+        size = (await map_cache.get(skey, socket))["size"]
+        return cmd_vend(args, markers, size, skey, name, discord_id)
 
     if cmd in ("sson", "ssoff", "sstoggle", "ss"):
         return await _cmd_switch(cmd, args, socket, active, discord_id)

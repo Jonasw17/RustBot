@@ -143,6 +143,13 @@ async def refresh_loop():
 
 # ── Lookups ───────────────────────────────────────────────────────────────────
 
+def exact_item(query: str) -> Optional[str]:
+    """Item id for an exact name, shortname or nickname match (no prefix guessing)."""
+    if not is_loaded() or not query:
+        return None
+    return _name_to_id.get(_norm(ALIASES.get(query.lower().strip(), query)))
+
+
 def find_item(query: str, within: Optional[dict] = None) -> Optional[str]:
     """Resolve a user query to an item id. `within` restricts to ids in that dict."""
     if not is_loaded() or not query:

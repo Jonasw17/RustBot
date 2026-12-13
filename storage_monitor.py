@@ -10,8 +10,9 @@ Storage Monitor helpers (devices are stored in devices.py).
 """
 
 import logging
+import os
 import time
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 import discord
 from rustplus import RustError
@@ -19,7 +20,51 @@ from rustplus.utils.grab_items import translate_id_to_stack
 
 log = logging.getLogger("StorageMonitor")
 
-UPKEEP_WARN_SECS = 6 * 3600
+
+def _parse_warn_hours(raw: str) -> List[float]:
+    """'24,6,1' -> thresholds in seconds, largest first."""
+    out = []
+    for part in raw.replace(";", ",").split(","):
+        try:
+            hours = float(part)
+        except ValueError:
+            continue
+        if hours > 0:
+            out.append(hours * 3600)
+    return sorted(set(out), reverse=True) or [6 * 3600]
+
+
+# Warn when upkeep drops below each of these (and once more when the base starts decaying)
+UPKEEP_WARN_STAGES = _parse_warn_hours(os.getenv("UPKEEP_WARN_HOURS", "24,6,1"))
+
+
+def upkeep_level(secs: Optional[float], stages: List[float] = None) -> int:
+    """0 = fine, 1.. = number of warning thresholds passed, len(stages)+1 = decaying."""
+    stages = UPKEEP_WARN_STAGES if stages is None else stages
+    if secs is None:
+        return 0
+    if secs <= 0:
+        return len(stages) + 1
+    return sum(1 for t in stages if secs < t)
+
+
+REARM_MARGIN_SECS = 15 * 60
+
+
+def next_upkeep_level(previous: int, secs: Optional[float], stages: List[float] = None) -> tuple:
+    """
+    -> (level to store, warn now?). Warns once per threshold crossed. Topping the TC up
+    re-arms the warnings, but only once upkeep is clearly (15 min) above a threshold, so a
+    timer jittering around it doesn't warn every poll.
+    """
+    stages = UPKEEP_WARN_STAGES if stages is None else stages
+    level = upkeep_level(secs, stages)
+    if level > previous:
+        return level, True
+    if level < previous:
+        rearmed = upkeep_level((secs or 0) - REARM_MARGIN_SECS, stages) if secs and secs > 0 else level
+        return max(level, min(previous, rearmed)), False
+    return level, False
 
 
 def item_name(item_id: int) -> str:
@@ -40,9 +85,12 @@ async def read_storage(socket, entity_id: int) -> dict:
         raise RuntimeError("that entity is not a Storage Monitor")
 
     items: Dict[str, int] = {}
+    by_id: Dict[int, int] = {}
     for it in result.items:
         name = item_name(it.item_id) + (" (BP)" if it.item_is_blueprint else "")
         items[name] = items.get(name, 0) + int(it.quantity)
+        if not it.item_is_blueprint:
+            by_id[int(it.item_id)] = by_id.get(int(it.item_id), 0) + int(it.quantity)
 
     upkeep = None
     if result.has_protection or result.protection_expiry:
@@ -50,11 +98,30 @@ async def read_storage(socket, entity_id: int) -> dict:
 
     return {
         "items": items,
+        "by_id": by_id,
         "capacity": result.capacity,
         "used_slots": len(result.items),
         "is_tc": bool(result.has_protection or result.protection_expiry),
         "upkeep_secs": upkeep,
     }
+
+
+def check_stock_alerts(alerts: Dict[str, dict], by_id: Dict[int, int]) -> List[Tuple[str, int, int]]:
+    """
+    alerts: {"<item id>": {"name": "Sulfur", "below": 5000, "low": bool}} (updated in place).
+    Returns (name, quantity, threshold) for items that just dropped below their threshold.
+    Warns once; going back to the threshold or above re-arms.
+    """
+    fired = []
+    for iid, a in alerts.items():
+        qty = by_id.get(int(iid), 0)
+        if qty < a["below"]:
+            if not a.get("low"):
+                a["low"] = True
+                fired.append((a["name"], qty, a["below"]))
+        elif a.get("low"):
+            a["low"] = False
+    return fired
 
 
 def diff_items(old: Dict[str, int], new: Dict[str, int]) -> List[str]:
