@@ -36,3 +36,6 @@ deploy.log
 # Encryption key for stored Steam logins (auto-renew)
 secret.key
 *.json.tmp
+
+# deploy.sh: keep the container down on purpose
+PAUSED
