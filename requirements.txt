@@ -1,8 +1,9 @@
-# Discord bot framework
-discord.py>=2.3.0
+# Discord bot framework. [voice] adds PyNaCl + davey: Discord requires DAVE
+# end-to-end encryption for voice, and 2.7+ won't join voice without davey.
+discord.py[voice]>=2.7.0
 
-# Voice support for the raid alarm sound (also needs ffmpeg on PATH),
-# and encryption of the stored Steam login (auto-renew)
+# Voice (raid alarm sound, also needs ffmpeg on PATH) and encryption of the
+# stored Steam login (auto-renew)
 PyNaCl>=1.5.0
 
 # Rust+ API wrapper (olijeffers0n/rustplus)

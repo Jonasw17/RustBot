@@ -12,7 +12,8 @@ How it works:
 3. The bot then:
    - DMs you (and every registered teammate who paired the alarm)
    - Posts in the notification channel (optionally with TTS)
-   - Optionally plays a sound in voice (RAID_ALARM_SOUND + ffmpeg)
+   - Optionally plays a sound in voice (RAID_ALARM_SOUND + ffmpeg): in the voice
+     channel the alarm's owner is in, else VOICE_CHANNEL_ID
 
 Commands: !raidalarm [on|off|status|test]  (test plays the voice sound now)
 """
@@ -114,17 +115,18 @@ class RaidAlarm:
             except Exception as e:
                 log.error("Failed to DM raid alert: %s", e)
 
-        # Post once per alarm in the notification channel (teammates share alarms)
-        if notify_channel_id and not self._seen_recently(
-                self._recent_channel, (server_name, title, message)):
-            ch = bot.get_channel(notify_channel_id)
-            if ch:
-                try:
-                    await ch.send(content=f"<@{discord_id}> {title}: {message}" if not tts
-                                  else f"{title}. {message}", embed=embed, tts=tts)
-                except Exception as e:
-                    log.error("Failed to post raid alert: %s", e)
-            await self._play_voice_alert(bot, discord_id, voice_channel_id)
+        # Post / play once per alarm (teammates who paired it get the same push)
+        if self._seen_recently(self._recent_channel, (server_name, title, message)):
+            return
+        ch = bot.get_channel(notify_channel_id) if notify_channel_id else None
+        if ch:
+            try:
+                await ch.send(content=f"<@{discord_id}> {title}: {message}" if not tts
+                              else f"{title}. {message}", embed=embed, tts=tts)
+            except Exception as e:
+                log.error("Failed to post raid alert: %s", e)
+        result = await self._play_voice_alert(bot, discord_id, voice_channel_id)
+        log.info("Raid alarm voice: %s", result)
 
     async def test_voice(self, discord_id: str) -> str:
         """`!raidalarm test`: play the voice sound now and say what happened."""
@@ -144,13 +146,15 @@ class RaidAlarm:
             log.warning("RAID_ALARM_SOUND is set but ffmpeg is not installed / on PATH")
             return "No voice sound: ffmpeg is not installed / on PATH."
 
-        channel = bot.get_channel(voice_channel_id) if voice_channel_id else None
-        if channel is None:
-            for guild in bot.guilds:
-                member = guild.get_member(int(discord_id))
-                if member and member.voice and member.voice.channel:
-                    channel = member.voice.channel
-                    break
+        # The alarm owner's current voice channel first, else VOICE_CHANNEL_ID
+        channel = None
+        for guild in bot.guilds:
+            member = guild.get_member(int(discord_id))
+            if member and member.voice and member.voice.channel:
+                channel = member.voice.channel
+                break
+        if channel is None and voice_channel_id:
+            channel = bot.get_channel(voice_channel_id)
         if not isinstance(channel, (discord.VoiceChannel, discord.StageChannel)):
             if voice_channel_id:
                 return f"No voice sound: `VOICE_CHANNEL_ID` {voice_channel_id} is not a voice channel the bot can see."

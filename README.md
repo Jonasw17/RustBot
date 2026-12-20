@@ -35,7 +35,7 @@ What this means for the bot:
    COMMAND_CHANNEL_ID=123          # 0 = answer in every channel
    NOTIFICATION_CHANNEL_ID=123     # events, deaths, raid alarms, live status
    CHAT_RELAY_CHANNEL_ID=123       # optional: in-game team chat <-> Discord
-   VOICE_CHANNEL_ID=123            # optional: where the raid alarm sound plays
+   VOICE_CHANNEL_ID=123            # optional: raid alarm sound channel if you are not in voice
    RAID_ALARM_SOUND=alarm.mp3      # optional: needs ffmpeg on PATH
    RAID_ALARM_TTS=0                # optional: 1 = Discord text-to-speech for alarms
    STATUS_EMBED=1                  # optional: 0 = no live status embed

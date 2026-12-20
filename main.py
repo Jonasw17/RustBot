@@ -8,7 +8,7 @@ Entry point for the Rust+ Companion Bot.  Run: python main.py
     COMMAND_CHANNEL_ID=123        # 0 = respond in every channel
     NOTIFICATION_CHANNEL_ID=123   # events, deaths, alarms, status embed
     CHAT_RELAY_CHANNEL_ID=123     # optional: team chat <-> Discord
-    VOICE_CHANNEL_ID=123          # optional: raid alarm sound channel
+    VOICE_CHANNEL_ID=123          # optional: raid alarm sound if the owner is not in voice
     RAID_ALARM_SOUND=alarm.mp3    # optional: needs ffmpeg
     RAID_ALARM_TTS=0              # optional: 1 = Discord TTS for alarms
     STATUS_EMBED=1                # optional: 0 disables the live status embed
