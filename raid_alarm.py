@@ -35,6 +35,22 @@ SETTINGS_FILE = Path("raid_alarm.json")
 DEDUPE_SECS = 30           # identical alarm pushes within this window are merged
 VOICE_PLAY_SECS = 8
 VOICE_CONNECT_SECS = 30    # the DAVE (E2EE) handshake makes joining slower than it used to be
+DAVE_READY_SECS = 10
+
+
+async def _wait_for_dave(vc: discord.VoiceClient, timeout: float = DAVE_READY_SECS) -> bool:
+    """Wait until voice E2EE (DAVE) can encrypt. discord.py sends audio unencrypted until then,
+    and clients in a DAVE call drop those frames, so playing right after connect is silent."""
+    state = getattr(vc, "_connection", None)
+    if state is None or not hasattr(state, "can_encrypt"):
+        return True    # older discord.py without DAVE
+    loop = asyncio.get_running_loop()
+    end = loop.time() + timeout
+    while loop.time() < end:
+        if getattr(state, "dave_protocol_version", 0) == 0 or state.can_encrypt:
+            return True
+        await asyncio.sleep(0.1)
+    return False
 
 
 class RaidAlarm:
@@ -178,14 +194,35 @@ class RaidAlarm:
                     await vc.move_to(channel)
                 elif not vc:
                     vc = await channel.connect(timeout=VOICE_CONNECT_SECS)
+                if not await _wait_for_dave(vc):
+                    log.warning("Voice alert: DAVE encryption not ready after %ss, playing anyway",
+                                DAVE_READY_SECS)
+                await asyncio.sleep(0.5)    # let clients settle on the new member's keys
                 done = asyncio.Event()
-                vc.play(discord.FFmpegPCMAudio(sound),
-                        after=lambda _e: bot.loop.call_soon_threadsafe(done.set))
+                play_error: list = []
+
+                def _after(err):
+                    if err:
+                        play_error.append(err)
+                    bot.loop.call_soon_threadsafe(done.set)
+
+                started = time.monotonic()
+                vc.play(discord.FFmpegPCMAudio(sound), after=_after)
                 try:
                     await asyncio.wait_for(done.wait(), timeout=VOICE_PLAY_SECS * 3)
                 except asyncio.TimeoutError:
                     vc.stop()
                     result += f" (cut off after {VOICE_PLAY_SECS * 3}s)"
+                elapsed = time.monotonic() - started
+                if play_error:
+                    raise play_error[0]
+                if elapsed < 1:
+                    result = (f"Voice alert in **{channel.name}** ended after {elapsed:.1f}s: ffmpeg "
+                              f"could not read `{sound}`?")
+                else:
+                    result = result.rstrip(".") + f" ({elapsed:.1f}s)."
+                log.info("Voice alert: played %.1fs in %s (DAVE v%s)", elapsed, channel.name,
+                         getattr(getattr(vc, "_connection", None), "dave_protocol_version", "?"))
             except asyncio.TimeoutError:
                 log.error("Voice alert: timed out joining %s (see discord.voice_state log lines above)",
                           channel.name)
