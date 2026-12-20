@@ -1,6 +1,10 @@
 # Discord bot framework. [voice] adds PyNaCl + davey: Discord requires DAVE
 # end-to-end encryption for voice, and 2.7+ won't join voice without davey.
 discord.py[voice]>=2.7.0
+# davey 0.2 expects the caller to run the DAVE transitions, which discord.py 2.7.1
+# doesn't: the session never gets ready and the bot is silent. Keep 0.1.x until
+# a discord.py release supports 0.2 (Rapptz/discord.py#10548).
+davey>=0.1.6,<0.2
 
 # Voice (raid alarm sound, also needs ffmpeg on PATH) and encryption of the
 # stored Steam login (auto-renew)
