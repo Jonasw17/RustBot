@@ -105,6 +105,7 @@ intents = discord.Intents.default()
 intents.message_content = True
 intents.members = True
 bot = discord.Client(intents=intents)
+raid_alarm.attach(bot, VOICE_CHANNEL_ID)
 
 # Credential files: owner-only permissions (Linux)
 secret_store.harden_permissions("users.json", "secret.key", ".env", "rustplus.config.json")

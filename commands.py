@@ -220,6 +220,9 @@ async def handle_query(
 
     active = manager.get_active_server_for_user(discord_id) if registered else None
 
+    if cmd == "raidalarm" and args.lower().strip() == "test":
+        return await cmd_raidalarm(args, discord_id, user_manager)  # voice test needs no server
+
     if cmd in account_cmds:
         if not active:
             return _no_server_msg()
@@ -366,7 +369,7 @@ def cmd_help(topic: str = "") -> str:
         "**Storage / TC:** `sms` - `viewsm <name>` - `tc [name]` (upkeep left) - "
         "`stockalert <monitor> <item> <amount|off>` - `stockalerts`\n"
         "**Population:** `peak [days]` (daily peak / queue) - `queuealert <n|off>` (DM when queue < n)\n"
-        "**Raid alarm:** `raidalarm [on|off|status]` (uses paired Smart Alarms)\n"
+        "**Raid alarm:** `raidalarm [on|off|status|test]` (uses paired Smart Alarms; test plays the voice sound)\n"
         "**Automations:** `auto <switch> on|off [alarm <name>] [for 30m]` (when an alarm goes off) - "
         "`auto <switch> clear` - `auto` (list) - `auto test`\n"
         "**Timers:** `timer add 15m <text>` - `timer remove <id>` - `timers`\n"

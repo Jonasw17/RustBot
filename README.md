@@ -245,8 +245,9 @@ To deploy automatically whenever `main` changes, add a cron job (`crontab -e`):
 `deploy.sh` fetches `origin/main` and does nothing if there are no new commits. Otherwise it
 fast-forwards, rebuilds and restarts the container. Use `DEPLOY_BRANCH=other ./deploy.sh` to track
 another branch. Don't edit files on the server, or the fast-forward will fail; change them on
-GitHub instead. For a voice raid alarm sound, put the file in `state/` and set
-`RAID_ALARM_SOUND=alarm.mp3` in `.env`.
+GitHub instead. For a voice raid alarm sound, set `RAID_ALARM_SOUND=/app/sounds/raid_alarm.mp3`
+(the bundled siren) or put your own file in `state/` and set `RAID_ALARM_SOUND=alarm.mp3` in `.env`.
+Check it with `!raidalarm test`.
 
 ## Building an .exe
 

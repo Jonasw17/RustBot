@@ -14,7 +14,7 @@ How it works:
    - Posts in the notification channel (optionally with TTS)
    - Optionally plays a sound in voice (RAID_ALARM_SOUND + ffmpeg)
 
-Commands: !raidalarm [on|off|status|test]
+Commands: !raidalarm [on|off|status|test]  (test plays the voice sound now)
 """
 
 import asyncio
@@ -42,6 +42,13 @@ class RaidAlarm:
         self._recent_channel: Dict[tuple, float] = {}
         self._last_alert: Dict[str, float] = {}
         self._voice_lock = asyncio.Lock()
+        self.bot: Optional[discord.Client] = None
+        self.voice_channel_id = 0
+
+    def attach(self, bot: discord.Client, voice_channel_id: int = 0):
+        """Give the alarm the bot and voice channel, for `!raidalarm test`."""
+        self.bot = bot
+        self.voice_channel_id = voice_channel_id
 
     # ── settings ──────────────────────────────────────────────────────────────
     def _load(self) -> dict:
@@ -119,17 +126,23 @@ class RaidAlarm:
                     log.error("Failed to post raid alert: %s", e)
             await self._play_voice_alert(bot, discord_id, voice_channel_id)
 
-    async def _play_voice_alert(self, bot: discord.Client, discord_id: str, voice_channel_id: int):
-        """Join voice and play RAID_ALARM_SOUND (needs ffmpeg + PyNaCl)."""
+    async def test_voice(self, discord_id: str) -> str:
+        """`!raidalarm test`: play the voice sound now and say what happened."""
+        if not self.bot:
+            return "Voice test unavailable: the bot is not ready yet."
+        return await self._play_voice_alert(self.bot, discord_id, self.voice_channel_id)
+
+    async def _play_voice_alert(self, bot: discord.Client, discord_id: str, voice_channel_id: int) -> str:
+        """Join voice and play RAID_ALARM_SOUND (needs ffmpeg + PyNaCl). Returns what happened."""
         sound = os.getenv("RAID_ALARM_SOUND", "").strip()
         if not sound:
-            return
+            return "No voice sound: `RAID_ALARM_SOUND` is not set in `.env`."
         if not Path(sound).exists():
             log.warning("RAID_ALARM_SOUND file not found: %s", sound)
-            return
+            return f"No voice sound: file `{sound}` not found (working dir `{Path.cwd()}`)."
         if not shutil.which("ffmpeg"):
             log.warning("RAID_ALARM_SOUND is set but ffmpeg is not installed / on PATH")
-            return
+            return "No voice sound: ffmpeg is not installed / on PATH."
 
         channel = bot.get_channel(voice_channel_id) if voice_channel_id else None
         if channel is None:
@@ -139,10 +152,13 @@ class RaidAlarm:
                     channel = member.voice.channel
                     break
         if not isinstance(channel, (discord.VoiceChannel, discord.StageChannel)):
-            return
+            if voice_channel_id:
+                return f"No voice sound: `VOICE_CHANNEL_ID` {voice_channel_id} is not a voice channel the bot can see."
+            return "No voice sound: `VOICE_CHANNEL_ID` is not set and you are not in a voice channel."
 
         async with self._voice_lock:
             vc = None
+            result = f"Played `{Path(sound).name}` in **{channel.name}**."
             try:
                 vc = channel.guild.voice_client
                 if vc and vc.channel != channel:
@@ -156,11 +172,14 @@ class RaidAlarm:
                     await asyncio.wait_for(done.wait(), timeout=VOICE_PLAY_SECS * 3)
                 except asyncio.TimeoutError:
                     vc.stop()
+                    result += f" (cut off after {VOICE_PLAY_SECS * 3}s)"
             except Exception as e:
-                log.error("Voice alert error: %s", e)
+                log.error("Voice alert error: %s", e, exc_info=True)
+                result = f"Voice alert failed in **{channel.name}**: `{type(e).__name__}: {e}`"
             finally:
                 if vc and vc.is_connected():
                     await vc.disconnect()
+        return result
 
 
 raid_alarm = RaidAlarm()
@@ -191,5 +210,7 @@ async def cmd_raidalarm(args: str, discord_id: str, user_manager, alarm_count: i
             f"> Smart Alarms paired (this server): **{alarm_count}**\n"
             f"> Last alert: {last_txt}" + hint
         )
-    return ("Usage: `!raidalarm [on|off|status]`\n"
+    if cmd == "test":
+        return await raid_alarm.test_voice(discord_id)
+    return ("Usage: `!raidalarm [on|off|status|test]`\n"
             "Raid alerts come from in-game **Smart Alarms** you pair with the bot.")
