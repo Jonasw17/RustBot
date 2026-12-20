@@ -34,6 +34,7 @@ log = logging.getLogger("RaidAlarm")
 SETTINGS_FILE = Path("raid_alarm.json")
 DEDUPE_SECS = 30           # identical alarm pushes within this window are merged
 VOICE_PLAY_SECS = 8
+VOICE_CONNECT_SECS = 30    # the DAVE (E2EE) handshake makes joining slower than it used to be
 
 
 class RaidAlarm:
@@ -160,6 +161,14 @@ class RaidAlarm:
                 return f"No voice sound: `VOICE_CHANNEL_ID` {voice_channel_id} is not a voice channel the bot can see."
             return "No voice sound: `VOICE_CHANNEL_ID` is not set and you are not in a voice channel."
 
+        perms = channel.permissions_for(channel.guild.me)
+        missing = [n for n, ok in (("View Channel", perms.view_channel), ("Connect", perms.connect),
+                                   ("Speak", perms.speak)) if not ok]
+        if missing:
+            return f"No voice sound: the bot lacks **{', '.join(missing)}** in **{channel.name}**."
+        if channel.user_limit and len(channel.members) >= channel.user_limit and not perms.move_members:
+            return f"No voice sound: **{channel.name}** is full."
+
         async with self._voice_lock:
             vc = None
             result = f"Played `{Path(sound).name}` in **{channel.name}**."
@@ -168,7 +177,7 @@ class RaidAlarm:
                 if vc and vc.channel != channel:
                     await vc.move_to(channel)
                 elif not vc:
-                    vc = await channel.connect(timeout=10)
+                    vc = await channel.connect(timeout=VOICE_CONNECT_SECS)
                 done = asyncio.Event()
                 vc.play(discord.FFmpegPCMAudio(sound),
                         after=lambda _e: bot.loop.call_soon_threadsafe(done.set))
@@ -177,6 +186,13 @@ class RaidAlarm:
                 except asyncio.TimeoutError:
                     vc.stop()
                     result += f" (cut off after {VOICE_PLAY_SECS * 3}s)"
+            except asyncio.TimeoutError:
+                log.error("Voice alert: timed out joining %s (see discord.voice_state log lines above)",
+                          channel.name)
+                result = (f"Voice alert failed in **{channel.name}**: could not join voice within "
+                          f"{VOICE_CONNECT_SECS}s. Check the bot logs for `discord.voice_state` lines: "
+                          "if it never gets past `Voice handshake complete`, UDP to Discord's voice "
+                          "servers is blocked (firewall / Docker network).")
             except Exception as e:
                 log.error("Voice alert error: %s", e, exc_info=True)
                 result = f"Voice alert failed in **{channel.name}**: `{type(e).__name__}: {e}`"
